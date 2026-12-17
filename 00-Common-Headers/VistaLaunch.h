@@ -31,6 +31,28 @@ static BOOL VistaRequiresSubsystemLauncher(PCWSTR path) {
     CloseHandle(file);
     return match;
 }
+// Console (CUI) targets need the console launcher, which shares its console
+// and standard handles with the target. The GUI launcher would detach them.
+static BOOL VistaIsConsoleSubsystem(PCWSTR path) {
+    HANDLE file;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS32 nt;
+    DWORD count;
+    BOOL match = FALSE;
+    file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (ReadFile(file, &dos, sizeof(dos), &count, NULL) && count == sizeof(dos) &&
+        dos.e_magic == IMAGE_DOS_SIGNATURE && dos.e_lfanew > 0 && dos.e_lfanew <= 0x1000 &&
+        SetFilePointer(file, dos.e_lfanew, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+        ReadFile(file, &nt, sizeof(nt), &count, NULL) && count == sizeof(nt)) {
+        match = nt.Signature == IMAGE_NT_SIGNATURE &&
+            nt.FileHeader.SizeOfOptionalHeader >= sizeof(IMAGE_OPTIONAL_HEADER32) &&
+            nt.OptionalHeader.Subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI;
+    }
+    CloseHandle(file);
+    return match;
+}
 static BOOL VistaHasProductName(PCWSTR path, PCWSTR productName) {
     DWORD ignored, size = GetFileVersionInfoSizeW(path, &ignored);
     void *data; WCHAR *name; UINT length, translationsSize, i;

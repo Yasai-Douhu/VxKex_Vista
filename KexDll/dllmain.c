@@ -301,6 +301,12 @@ BOOL WINAPI DllMain(
 		KexApplyVersionSpoof();
 
 		//
+		// Emulate NT 6.1 named pipe server semantics (go-winio ListenPipe).
+		//
+
+		KexInstallNamedPipeCompatibilityHook();
+
+		//
 		// Rewrite DLL Imports of our main application EXE.
 		//
 

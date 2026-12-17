@@ -297,6 +297,7 @@
     <ClCompile Include="utf8.c" />
     <ClCompile Include="ntalrtid.c" />
     <ClCompile Include="ntpriv.c" />
+    <ClCompile Include="ntpipe.c" />
     <ClCompile Include="ntps.c" />
     <ClCompile Include="ntreg.c" />
     <ClCompile Include="ntsect.c" />

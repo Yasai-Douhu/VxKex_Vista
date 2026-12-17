@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][string]$Manifest,
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $m=Get-Content -LiteralPath $Manifest -Raw|ConvertFrom-Json
-if($m.State -ne 'StagedPendingRuntimeVerification' -or !$m.Files.Count -or $m.Replacements.Count -ne 35){throw 'Unexpected staging manifest'}
+if($m.State -ne 'StagedPendingRuntimeVerification' -or !$m.Files.Count -or $m.Replacements.Count -ne 36){throw 'Unexpected staging manifest'}
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $output){throw 'Use a fresh release archive'}
 $package=[IO.Path]::GetFullPath($m.Package)

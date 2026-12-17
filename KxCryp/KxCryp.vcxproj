@@ -221,6 +221,8 @@
   <ItemGroup>
     <ClCompile Include="bcrypt.c" />
     <ClCompile Include="credhndl.c" />
+    <ClCompile Include="crypt32.c" />
+    <ClCompile Include="crypt32fw.c" />
     <ClCompile Include="dllmain.c" />
     <ClCompile Include="forwards.c" />
     <ClCompile Include="isi.c" />

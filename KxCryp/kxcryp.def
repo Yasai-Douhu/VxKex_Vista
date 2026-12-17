@@ -20,6 +20,10 @@ EXPORTS
 	BCryptKeyDerivation
 	BCryptHash
 
+	;; crypt32.c
+	CryptStringToBinaryA						= Ext_CryptStringToBinaryA
+	CryptStringToBinaryW						= Ext_CryptStringToBinaryW
+
 	;; rng.c
 	ProcessPrng
 

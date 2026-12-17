@@ -201,6 +201,13 @@ NTSTATUS KexRtlInitializeKsec(
 	VOID);
 
 //
+// ntpipe.c
+//
+
+VOID KexInstallNamedPipeCompatibilityHook(
+	VOID);
+
+//
 // verspoof.c
 //
 

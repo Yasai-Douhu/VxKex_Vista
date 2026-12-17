@@ -34,13 +34,23 @@ STATIC ULONG KxCfgpConfigureVistaLauncher(HKEY Key, PCWSTR Exe, BOOLEAN Enable)
 	WCHAR Directory[MAX_PATH], Command[512], Existing[512], Owner[512];
 	DWORD Type, Size;
 	LONG Error;
+	INT Length;
 	OSVERSIONINFOW Version = {sizeof(Version)};
 	RtlGetVersion(&Version);
 	if (!Enable || Version.dwMajorVersion != 6 || Version.dwMinorVersion != 0 ||
 		(!VistaIsVSCode(Exe) && !VistaRequiresSubsystemLauncher(Exe)))
 		return VistaRemoveManagedDebugger(Key);
 	if (!KxCfgGetKexDir(Directory, ARRAYSIZE(Directory))) return GetLastError();
-	if (FAILED(StringCchCat(Directory, ARRAYSIZE(Directory), L"\\VistaRun.exe"))) return ERROR_FILENAME_EXCED_RANGE;
+	Length = lstrlenW(Directory);
+	// Console programs (Go/Rust CLIs, daemons) use VistaRunCon.exe so that their
+	// console and redirected standard handles survive the launcher. Fall back
+	// to VistaRun.exe for packages that do not ship the console launcher.
+	if (VistaIsConsoleSubsystem(Exe)) {
+		if (FAILED(StringCchCat(Directory, ARRAYSIZE(Directory), L"\\VistaRunCon.exe"))) return ERROR_FILENAME_EXCED_RANGE;
+		if (GetFileAttributes(Directory) == INVALID_FILE_ATTRIBUTES) Directory[Length] = L'\0';
+	}
+	if (Directory[Length] == L'\0' &&
+		FAILED(StringCchCat(Directory, ARRAYSIZE(Directory), L"\\VistaRun.exe"))) return ERROR_FILENAME_EXCED_RANGE;
 	if (GetFileAttributes(Directory) == INVALID_FILE_ATTRIBUTES) return ERROR_FILE_NOT_FOUND;
 	StringCchPrintf(Command, ARRAYSIZE(Command), L"\"%s\" --ifeo", Directory);
 	Size = sizeof(Existing);

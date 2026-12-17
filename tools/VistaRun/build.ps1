@@ -12,3 +12,8 @@ New-Item -ItemType Directory -Force $buildOutput | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
 & link.exe /nologo /NODEFAULTLIB /ENTRY:mainCRTStartup /MACHINE:X64 /SUBSYSTEM:WINDOWS,6.0 "/OUT:$buildOutput\VistaRun.exe" "$buildOutput\main.obj" kernel32.lib user32.lib advapi32.lib version.lib
 if ($LASTEXITCODE -ne 0) { throw 'Link failed' }
+# Console-subsystem variant used as the IFEO launcher for CUI targets.
+& cl.exe /nologo /c /O1 /GS- /Gs65536 /Zl /DVISTARUN_CONSOLE "/Fo$buildOutput\main_con.obj" "$PSScriptRoot\main.c"
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed (console)' }
+& link.exe /nologo /NODEFAULTLIB /ENTRY:mainCRTStartup /MACHINE:X64 /SUBSYSTEM:CONSOLE,6.0 "/OUT:$buildOutput\VistaRunCon.exe" "$buildOutput\main_con.obj" kernel32.lib user32.lib advapi32.lib version.lib
+if ($LASTEXITCODE -ne 0) { throw 'Link failed (console)' }

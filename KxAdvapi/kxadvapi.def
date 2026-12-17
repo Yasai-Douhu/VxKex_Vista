@@ -8,6 +8,10 @@ EXPORTS
 	;; Forwarders to KxBase
 	CreateWellKnownSid			= KxBase.CreateWellKnownSid
 
+	;; procuser.c
+	CreateProcessAsUserA		= Ext_CreateProcessAsUserA
+	CreateProcessAsUserW		= Ext_CreateProcessAsUserW
+
 	;; time.c
 	EnumDynamicTimeZoneInformation
 	GetDynamicTimeZoneInformationEffectiveYears

@@ -1,0 +1,14 @@
+# Win32-OpenSSH on Windows Vista behind Tailscale userspace networking.
+# tailscaled (--tun=userspace-networking) forwards inbound tailnet TCP to 127.0.0.1,
+# so sshd only needs to listen on loopback and is not exposed on the LAN.
+ListenAddress 127.0.0.1
+Port 22
+PubkeyAuthentication yes
+PasswordAuthentication yes
+PermitEmptyPasswords no
+AuthorizedKeysFile	.ssh/authorized_keys
+Subsystem	sftp	C:/OpenSSH/sftp-server.exe
+LogLevel INFO
+
+Match Group administrators
+       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys

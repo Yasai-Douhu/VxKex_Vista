@@ -39,7 +39,7 @@ static LONG removeLaunchers(HKEY key) {
 void mainCRTStartup(void) {
     WCHAR dllPath[MAX_PATH], target[MAX_PATH], *args, *command, *end;
     HMODULE kex; LONG (WINAPI *patch)(void); LONG status;
-    UINT length, n; BOOL ifeo = FALSE, code = FALSE, withKex = FALSE;
+    UINT length, n; BOOL ifeo = FALSE, code = FALSE, withKex = FALSE, inherit = FALSE;
     static STARTUPINFOW startup = {sizeof(startup)};
     PROCESS_INFORMATION process;
     static const WCHAR flags[] = L" --no-sandbox --disable-gpu --disable-gpu-sandbox --disable-software-rasterizer --use-gl=disabled";
@@ -89,8 +89,20 @@ void mainCRTStartup(void) {
     { UINT i; for(i = 0; args + i < end; ++i) command[i] = args[i]; command[i] = 0; }
     if (code) lstrcatW(command, flags);
     lstrcatW(command, end);
+#ifdef VISTARUN_CONSOLE
+    // Console variant for CUI targets (Go CLIs, daemons). IFEO starts the
+    // debugger with the caller's console and standard handles, so pass them on.
+    // The launcher ignores Ctrl+C/Ctrl+Break; the child handles them and the
+    // launcher returns its exit code.
+    SetConsoleCtrlHandler(NULL, TRUE);
+    startup.dwFlags |= STARTF_USESTDHANDLES;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    inherit = TRUE;
+#endif
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    if (!CreateProcessW(NULL, command, NULL, NULL, FALSE,
+    if (!CreateProcessW(NULL, command, NULL, NULL, inherit,
         ifeo ? DEBUG_ONLY_THIS_PROCESS | CREATE_SUSPENDED : 0,
         NULL, NULL, &startup, &process)) fail(L"CreateProcess", GetLastError());
     if (ifeo) {

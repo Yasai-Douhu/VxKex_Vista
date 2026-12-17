@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$PackageDirectory,
       [Parameter(Mandatory=$true)][string]$BuildDirectory,
-      [Parameter(Mandatory=$true)][ValidatePattern('^2\.0\.0\.[0-9]+$')][string]$Version)
+      [Parameter(Mandatory=$true)][ValidatePattern('^2\.0\.[0-9]+\.[0-9]+$')][string]$Version)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $package=[IO.Path]::GetFullPath($PackageDirectory)
@@ -72,6 +72,8 @@ foreach($entry in @(@('build_vistasetup.ps1','VistaSetup'),@('tools\VistaRun\bui
  Build $entry[0] @{OutputDirectory=$out} $entry[1]
  Stage "$out\$($entry[1]).exe" "$($entry[1]).exe" 0x8664 ($entry[1] -ne 'VistaRun')
 }
+# Console launcher for CUI targets, linked by tools\VistaRun\build.ps1 next to VistaRun.exe.
+Stage "$build\x64\VistaRun\VistaRunCon.exe" 'VistaRunCon.exe' 0x8664 $false
 $files=@(Get-ChildItem $package -Recurse -File|Sort-Object FullName|ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($package.Length+1);Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash}})
 $sourcePaths=@(git -C $root ls-files -- '*.c' '*.h' '*.asm' '*.def' '*.rc' '*.ps1' '*.cpp' '*.manifest')
 $sources=@($sourcePaths|ForEach-Object {if(Test-Path "$root\$_"){[pscustomobject]@{Path=$_;SHA256=(Get-FileHash "$root\$_").Hash}}})
