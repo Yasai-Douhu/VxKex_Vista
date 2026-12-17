@@ -8,7 +8,7 @@ The change is based on API availability, not on a Java executable name, version,
 
 ## Enable a JDK
 
-After updating VxKex with `Installer\install.bat`, run an elevated Windows PowerShell session:
+After updating VxKex with `VxKexSetup.exe`, run an elevated Windows PowerShell session:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\Installer\Enable-Java-JDK.ps1" -JdkRoot "C:\Program Files\Java\jdk-25.0.4.1"

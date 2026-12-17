@@ -120,6 +120,9 @@ NTSTATUS AshSelectDWriteImplementation(
 // avrf.c
 //
 
+VOID KexKeepAVrfAliveUntilExit(
+	VOID);
+
 NTSTATUS KexDisableAVrf(
 	VOID);
 
@@ -148,6 +151,9 @@ NTSTATUS KexInitializeDllRewrite(
 
 BOOLEAN KexShouldRewriteImportsOfDll(
 	IN	PCUNICODE_STRING	FullDllName);
+
+NTSTATUS KexPatchBoundKernel32NtdllImports(
+	VOID);
 
 NTSTATUS KexRewriteImageImportDirectory(
 	IN	PVOID					ImageBase,

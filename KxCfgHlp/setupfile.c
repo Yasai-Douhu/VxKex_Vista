@@ -248,7 +248,8 @@ LONG KxCfgpValidateSetupPackage(PCWSTR Package, HANDLE Transaction)
 {
     WCHAR PackagePath[MAX_PATH], Path[MAX_PATH]; DWORD Attributes; unsigned View, Index;
     PCWSTR Dlls[] = {L"KexShlEx.dll", L"Kex64\\dwrw10.dll"};
-    PCWSTR Exes[] = {L"VistaRun.exe", L"VistaRunCon.exe", L"KexCfg.exe", L"VxlView.exe"};
+    PCWSTR Exes[] = {L"VistaRun.exe", L"VistaRunCon.exe", L"KexCfg.exe", L"VxlView.exe",
+        L"VxKexLdr.exe", L"VxKexSetup.exe"};
     BOOL Tls[2]; LONG Error = CheckSetupPath(Package, PackagePath, FALSE, &Attributes, Transaction);
     if (Error) return Error;
     if (!(Attributes & FILE_ATTRIBUTE_DIRECTORY)) return ERROR_DIRECTORY;
@@ -284,8 +285,10 @@ LONG KxCfgpDeploySetupFiles(PCWSTR Package, PCWSTR Target, PCWSTR NativeSystem,
     WCHAR Source[MAX_PATH], Destination[MAX_PATH]; unsigned Index, View;
     PCWSTR Paths[] = {Target, NativeSystem, WowSystem, Package};
     PWSTR FullPaths[] = {TargetPath, NativePath, WowPath, PackagePath};
+    // VxKexSetup.exe is installed so that Programs and Features can run the
+    // uninstaller; it replaced the former install.bat/Remove-VxKex-Files.cmd.
     PCWSTR Required[] = {L"KexShlEx.dll", L"VistaRun.exe", L"VistaRunCon.exe", L"KexCfg.exe", L"VxlView.exe",
-        L"install.bat", L"Remove-VxKex-Files.cmd", L"Kex64\\dwrw10.dll"};
+        L"VxKexLdr.exe", L"VxKexSetup.exe", L"Kex64\\dwrw10.dll"};
     BOOL Tls[2]; LONG Error = ValidateSetupRoots(Paths, FullPaths, ARRAYSIZE(Paths), Transaction);
     if (Error) return Error;
     // Preflight every required file before staging the first destination change.

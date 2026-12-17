@@ -79,10 +79,11 @@
 ## 📦 インストール & 使い方
 
 ### インストール方法
-1. リリースページまたは配布 ZIP アーカイブ (`VxKex_Vista_vX.X.X.zip`) をダウンロードして展開します。
-2. 展開されたフォルダ内にある **`install.bat`** を右クリックし、**「管理者として実行」** します。
-3. メニュー画面が表示されたら、`1` を入力して Enter を押すとインストールが完了します。
-   - `C:\VxKex` および `System32` (WOW64用 `SysWOW64`) に必要なコンポーネントが配置され、シェル拡張が登録されます。
+1. リリースページから **`VxKexSetup.exe`** をダウンロードして実行します（UAC の確認が表示されます）。
+2. インストール先（既定: `C:\Program Files\VxKex`）と「スタート メニューにショートカットを作成」を確認し、**Install** を押します。
+   - インストール先に本体、`System32` / `SysWOW64` に `KexDll.dll` などが配置され、シェル拡張と「プログラムと機能」への登録が行われます。
+   - 更新・修復も同じ `VxKexSetup.exe` を実行します。旧版の `C:\VxKex` から Program Files への移動にも対応しており、IFEO の起動設定（VistaRun）は新しい場所へ書き換えられます。
+3. サイレント実行: `VxKexSetup.exe --silent --install [--target "<フォルダ>"]`
 
 ### 基本的な使い方
 
@@ -95,10 +96,17 @@ Java 17 以降の JDK を使う場合は、[Java 17–25 の設定手順](docs/j
 4. **「Report a different version of Windows」** ドロップダウンから、アプリケーションが要求するバージョン（例: Windows 10）を選択します。
 5. 「適用」をクリックしてプロパティを閉じ、アプリケーションを通常通り起動します。
 
+### VxKexLdr で一時的に有効化して起動する
+設定を変更せずに 1 回だけ VxKex を有効にして起動したい場合は、スタート メニューの **VxKex Loader** を使うか、次のように実行します。
+
+```
+"C:\Program Files\VxKex\VxKexLdr.exe" "C:\path\to\app.exe" [引数...]
+```
+
 ### アンインストール方法
-1. インストーラフォルダまたは `C:\VxKex` 内の **`install.bat`** を管理者として実行します。
-2. メニュー画面で `3` (Uninstall) を選択します。
-3. レジストリ設定および配置されたファイルが安全に削除・復元されます。
+1. 「コントロール パネル」→「プログラムと機能」で **VxKex NEXT for Windows Vista** を選ぶか、スタート メニューの **Uninstall VxKex** を実行します。
+2. 「設定を保持する」を選ぶと、各アプリの VxKex 設定を保存したまま削除できます（再インストール時に復元されます）。
+3. サイレント実行: `VxKexSetup.exe --silent --uninstall [--remove-settings]`
 
 ---
 
@@ -111,6 +119,8 @@ VxKex_Vista/
 ├── KexDll/               # コア DLL (フックエンジン、バージョン偽装、ログ記録)
 ├── KexShlEx/             # シェル拡張 DLL (プロパティダイアログの VxKex タブ)
 ├── VxKexLdr/             # スタンドアロン・ローダー実行ファイル
+├── VxKexSetup/           # GUI インストーラ (ペイロード CAB 内蔵)
+├── VistaSetup/           # インストール エンジン (KTM トランザクション) と開発用 CLI
 ├── KexCfg/               # 設定管理ユーティリティ
 ├── KexGui/               # GUI コンポーネント用ライブラリ
 ├── KxBase/               # Kernel32 / KernelBase API エミュレーション

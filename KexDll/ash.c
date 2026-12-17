@@ -25,8 +25,18 @@
 #include "buildcfg.h"
 #include "kexdllp.h"
 
-#ifndef _WIN64
 #include <InnoProfile.h>
+
+#ifdef _WIN64
+#  define ASHP_CONTROLS_ASSEMBLY_PREFIX L"amd64_microsoft.windows.common-controls_"
+#  define ASHP_CONTROLS_MACHINE IMAGE_FILE_MACHINE_AMD64
+#  define ASHP_CONTROLS_MAGIC IMAGE_NT_OPTIONAL_HDR64_MAGIC
+#else
+#  define ASHP_CONTROLS_ASSEMBLY_PREFIX L"x86_microsoft.windows.common-controls_"
+#  define ASHP_CONTROLS_MACHINE IMAGE_FILE_MACHINE_I386
+#  define ASHP_CONTROLS_MAGIC IMAGE_NT_OPTIONAL_HDR32_MAGIC
+#endif
+
 STATIC ULONG AshpControlsIatRva;
 STATIC VOID WINAPI AshpInnoInitCommonControls(VOID)
 {
@@ -51,7 +61,7 @@ STATIC VOID WINAPI AshpInnoInitCommonControls(VOID)
 		Assembly = (PACTIVATION_CONTEXT_ASSEMBLY_DETAILED_INFORMATION) Information;
 		// Use the assembly selected by the OS, not a hardcoded servicing version.
 		if (Assembly->lpAssemblyDirectoryName &&
-			StringBeginsWithI(Assembly->lpAssemblyDirectoryName,L"x86_microsoft.windows.common-controls_") &&
+			StringBeginsWithI(Assembly->lpAssemblyDirectoryName,ASHP_CONTROLS_ASSEMBLY_PREFIX) &&
 			!wcschr(Assembly->lpAssemblyDirectoryName,L'\\') &&
 			!wcschr(Assembly->lpAssemblyDirectoryName,L'/') &&
 			SUCCEEDED(StringCchPrintfW(Path,ARRAYSIZE(Path),L"%wZ\\WinSxS\\%s\\comctl32.dll",
@@ -73,17 +83,22 @@ STATIC VOID AshpApplyInnoControlsProfile(VOID)
 {
 	PBYTE Image = (PBYTE)NtCurrentPeb()->ImageBaseAddress;
 	PIMAGE_DOS_HEADER Dos = (PIMAGE_DOS_HEADER)Image;
-	PIMAGE_NT_HEADERS32 Nt;
+	PIMAGE_NT_HEADERS Nt;
 	PIMAGE_IMPORT_DESCRIPTOR Import;
 	PIMAGE_SECTION_HEADER Section;
-	ULONG Size, Rva, Length, Offset, Index, Slot, Thunk, Iat, Count, CodeSize;
+	ULONG Size, Rva, Length, Offset, Index, Slot, Iat, Count, CodeSize;
+	ULONG_PTR Thunk;
 	if (Dos->e_magic != IMAGE_DOS_SIGNATURE || Dos->e_lfanew <= 0 || Dos->e_lfanew > 0x1000) return;
-	Nt = (PIMAGE_NT_HEADERS32)(Image + Dos->e_lfanew);
-	if (Nt->Signature != IMAGE_NT_SIGNATURE || Nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
-		Nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
+	Nt = (PIMAGE_NT_HEADERS)(Image + Dos->e_lfanew);
+	if (Nt->Signature != IMAGE_NT_SIGNATURE || Nt->FileHeader.Machine != ASHP_CONTROLS_MACHINE ||
+		Nt->OptionalHeader.Magic != ASHP_CONTROLS_MAGIC ||
 		Nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_RESOURCE) return;
 	Size = Nt->OptionalHeader.SizeOfImage;
+#ifdef _WIN64
+	if (!InnoHasAttribution64(Image, Size)) return;
+#else
 	if (!InnoHasAttribution(Image, Size)) return;
+#endif
 	// Record detection independently of the controls import/thunk layout.
 	// KxBase uses this to preserve Inno's Vista DLL-search fallback.
 	KexData->Flags |= KEXDATA_FLAG_INNO_SETUP;
@@ -97,20 +112,32 @@ STATIC VOID AshpApplyInnoControlsProfile(VOID)
 			_stricmp((PCSTR)(Image+Import->Name),"comctl32.dll")) continue;
 		if (!Import->OriginalFirstThunk || Import->OriginalFirstThunk>=Size ||
 			!Import->FirstThunk || Import->FirstThunk>=Size) return;
-		Count = min((Size-Import->OriginalFirstThunk)/4,(Size-Import->FirstThunk)/4);
+		Count = min((Size-Import->OriginalFirstThunk)/sizeof(ULONG_PTR),(Size-Import->FirstThunk)/sizeof(ULONG_PTR));
 		for (Slot=0; Slot<Count; ++Slot) {
-			Thunk=*(PULONG)(Image+Import->OriginalFirstThunk+Slot*4);
+			Thunk=*(PULONG_PTR)(Image+Import->OriginalFirstThunk+Slot*sizeof(ULONG_PTR));
 			if (!Thunk) break;
-			if (Thunk & IMAGE_ORDINAL_FLAG32 || Thunk>=Size || Size-Thunk<2+sizeof("InitCommonControls")) continue;
+			if (Thunk & IMAGE_ORDINAL_FLAG || Thunk>=Size || Size-Thunk<2+sizeof("InitCommonControls")) continue;
 			if (memcmp(Image+Thunk+2,"InitCommonControls",sizeof("InitCommonControls"))) continue;
-			Iat=Import->FirstThunk+Slot*4;
+			Iat=Import->FirstThunk+Slot*(ULONG)sizeof(ULONG_PTR);
 			Section=IMAGE_FIRST_SECTION(Nt);
 			for (Index=0; Index<Nt->FileHeader.NumberOfSections; ++Index,++Section) {
 				if (!(Section->Characteristics & IMAGE_SCN_MEM_EXECUTE) || Section->VirtualAddress>=Size) continue;
 				CodeSize=min(Section->Misc.VirtualSize,Size-Section->VirtualAddress);
+#ifdef _WIN64
+				// Delphi x64 import thunks are JMP [RIP+rel32] padded with INT3 to
+				// 16 bytes; the 14-byte x64 hook must stay inside that padding.
+				for (Length=0; Length+16<=CodeSize; ++Length) {
+					PBYTE Code=Image+Section->VirtualAddress+Length;
+					if (Code[0]==0xff && Code[1]==0x25 &&
+						Section->VirtualAddress+Length+6+*(PLONG)(Code+2)==Iat) {
+						ULONG Pad;
+						for (Pad=6; Pad<14 && Code[Pad]==0xcc; ++Pad);
+						if (Pad!=14) continue;
+#else
 				for (Length=0; Length+6<=CodeSize; ++Length) {
 					PBYTE Code=Image+Section->VirtualAddress+Length;
 					if (Code[0]==0xff && Code[1]==0x25 && *(PULONG)(Code+2)==(ULONG)(Image+Iat)) {
+#endif
 						AshpControlsIatRva=Iat;
 						KexHkInstallBasicHook(Code,AshpInnoInitCommonControls,NULL);
 						Length+=5;
@@ -121,7 +148,6 @@ STATIC VOID AshpApplyInnoControlsProfile(VOID)
 		}
 	}
 }
-#endif
 
 // Delphi delay loading uses PE delay descriptors, independently of regular
 // import rewriting. Discover the USER32 name through that table, not a RVA.
@@ -200,6 +226,43 @@ VOID AshApplyInnoSetupWorkarounds(VOID)
 	Status = NtProtectVirtualMemory(NtCurrentProcess(), &Region, &Size,
 		OldProtection, &Ignored);
 	KexLogInformationEvent(L"Inno installer profile: disabled AVX copy dispatch on NT 6.0 (protection restore: %08lx)", Status);
+#else
+	PBYTE Image;
+	PIMAGE_DOS_HEADER Dos;
+	PIMAGE_NT_HEADERS64 Nt;
+	PVOID Region;
+	SIZE_T Size;
+	ULONG OldProtection, Ignored;
+	NTSTATUS Status;
+	ULONG PatchRva, ImageSize;
+
+	// NT 6.0 has no XSAVE/AVX state support, so ymm instructions raise #UD
+	// even though CPUID reports AVX and the spoofed version passes Delphi's
+	// Windows 7 SP1 gate. Keep the x64 Delphi Move on its SSE path.
+	if (OriginalMajorVersion != 6 || OriginalMinorVersion != 0) return;
+	AshpApplyInnoControlsProfile();
+	Image = (PBYTE) NtCurrentPeb()->ImageBaseAddress;
+	Dos = (PIMAGE_DOS_HEADER) Image;
+	if (Dos->e_magic != IMAGE_DOS_SIGNATURE || Dos->e_lfanew <= 0 ||
+		Dos->e_lfanew > 0x1000) return;
+	Nt = (PIMAGE_NT_HEADERS64) (Image + Dos->e_lfanew);
+	if (Nt->Signature != IMAGE_NT_SIGNATURE ||
+		Nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return;
+	ImageSize = Nt->OptionalHeader.SizeOfImage;
+	PatchRva = InnoFindAvxInitialization64(Image, ImageSize);
+	if (!PatchRva) return;
+	Region = Image + PatchRva;
+	Size = 3;
+	Status = NtProtectVirtualMemory(NtCurrentProcess(), &Region, &Size,
+		PAGE_EXECUTE_READWRITE, &OldProtection);
+	if (!NT_SUCCESS(Status)) return;
+	Image[PatchRva] = 0x30; // xor al,al; nop (replaces setne al)
+	Image[PatchRva+1] = 0xc0;
+	Image[PatchRva+2] = 0x90;
+	NtFlushInstructionCache(NtCurrentProcess(), Image + PatchRva, 3);
+	Status = NtProtectVirtualMemory(NtCurrentProcess(), &Region, &Size,
+		OldProtection, &Ignored);
+	KexLogInformationEvent(L"Inno x64 installer profile: disabled AVX copy dispatch on NT 6.0 (protection restore: %08lx)", Status);
 #endif
 }
 

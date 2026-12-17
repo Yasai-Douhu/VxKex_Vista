@@ -65,6 +65,7 @@ EXPORTS
 	;;
 
 	GetPointerDevices
+	GetPointerDevice
 	GetPointerType
 	GetPointerInfo
 	GetPointerTouchInfo
@@ -154,3 +155,16 @@ EXPORTS
 	CloseTouchInputHandle = Ext_CloseTouchInputHandle
 	GetTouchInputInfo = Ext_GetTouchInputInfo
 	IsTouchWindow = Ext_IsTouchWindow
+
+	;; win7user.c
+	SetWindowDisplayAffinity
+	GetWindowDisplayAffinity
+	CalculatePopupWindowPosition
+	GetGestureInfo
+	CloseGestureInfoHandle
+	GetGestureConfig
+	SetGestureConfig
+	GetGestureExtraArgs
+	IsTopLevelWindow
+	GetTopLevelWindow
+	SetDisplayConfig

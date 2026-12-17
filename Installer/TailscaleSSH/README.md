@@ -28,12 +28,13 @@ bundled. VxKex starts them and supplies the NT 6.1 behavior they rely on.
 
 ## Install
 
-1. Install this VxKex package (`install.bat`).
+1. Install VxKex with `VxKexSetup.exe`.
 2. Put `tailscale.exe` and `tailscaled.exe` in `C:\Tailscale\`. They are named
    `ClientCmd` and `Service` inside the installer's `amd64.msi`.
 3. Extract `OpenSSH-Win64.zip` into `C:\OpenSSH\`.
 4. From an elevated prompt, run
-   `C:\VxKex\TailscaleSSH\Setup-TailscaleSSH.cmd C:\path\to\your_key.pub`.
+   `"%KEXDIR%\TailscaleSSH\Setup-TailscaleSSH.cmd" C:\path\to\your_key.pub`,
+   where `%KEXDIR%` is the install folder (default `C:\Program Files\VxKex`).
 5. Run `C:\Tailscale\tailscale.exe up --unattended`, approve the login URL,
    then reboot once.
 6. Connect with `ssh Administrator@<tailscale ip -4>`. sftp also works; use

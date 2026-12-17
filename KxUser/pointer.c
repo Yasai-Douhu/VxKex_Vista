@@ -454,6 +454,54 @@ KXUSERAPI BOOL WINAPI SkipPointerFrameMessages(
 	return TRUE;
 }
 
+// Windows 8 API. Chromium/Electron delay-load it from USER32 and treat a
+// missing export as fatal, so look the handle up in our device list.
+KXUSERAPI BOOL WINAPI GetPointerDevice(
+	IN	HANDLE					Device,
+	OUT	PPOINTER_DEVICE_INFO	PointerDevice)
+{
+	UINT32 Count;
+	UINT32 Index;
+	PPOINTER_DEVICE_INFO List;
+	BOOL Found;
+
+	if (PointerDevice == NULL) {
+		RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+
+	Count = 0;
+	if (!GetPointerDevices(&Count, NULL) || Count == 0) {
+		RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+
+	List = (PPOINTER_DEVICE_INFO) LocalAlloc(LMEM_FIXED, Count * sizeof(POINTER_DEVICE_INFO));
+	if (List == NULL) {
+		RtlSetLastWin32Error(ERROR_NOT_ENOUGH_MEMORY);
+		return FALSE;
+	}
+
+	Found = FALSE;
+	if (GetPointerDevices(&Count, List)) {
+		for (Index = 0; Index < Count; ++Index) {
+			if (List[Index].device == Device) {
+				*PointerDevice = List[Index];
+				Found = TRUE;
+				break;
+			}
+		}
+	}
+
+	LocalFree((HLOCAL) List);
+
+	if (!Found) {
+		RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
+	}
+
+	return Found;
+}
+
 KXUSERAPI BOOL WINAPI GetPointerDeviceRects(
 	IN	HANDLE	Device,
 	OUT	LPRECT	PointerDeviceRect,

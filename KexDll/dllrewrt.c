@@ -522,6 +522,155 @@ BOOLEAN KexShouldRewriteImportsOfDll(
 	return TRUE;
 }
 
+//
+// On NT 6.0 the loader maps and binds kernel32 before our verifier provider
+// initializes, so KexRewriteImageImportDirectory never sees kernel32 and its
+// ntdll import cannot be renamed to kxnt. LoadLibrary and GetModuleHandle then
+// bypass the DLL redirect table (e.g. LoadLibraryW("bcryptprimitives.dll")
+// used by Chromium/Electron fails with ERROR_MOD_NOT_FOUND).
+//
+// Point the already-bound IAT slots at the KexDll implementations that KxNt
+// would have forwarded to. Slots that do not hold
+// the ntdll address (already rewritten, or hooked by someone else) are left
+// alone, so this is idempotent.
+//
+
+//
+// ntdll routines which KxNt forwards to a KexDll replacement and which NT 6.0
+// kernel32 imports. Keep in sync with KxNt.def. NtCreateSection is required
+// for Chromium's read-only shared memory (unnamed sections ignore their DACL).
+//
+
+STATIC PCSTR CONST KexpKernel32NtdllOverrides[][2] = {
+	{ "LdrLoadDll",					"KexLdrLoadDll" },
+	{ "LdrGetDllHandle",			"KexLdrGetDllHandle" },
+	{ "LdrGetDllHandleEx",			"KexLdrGetDllHandleEx" },
+	{ "LdrGetProcedureAddress",		"KexLdrGetProcedureAddress" },
+	{ "NtCreateSection",			"Ext_NtCreateSection" },
+	{ "NtAssignProcessToJobObject",	"Ext_NtAssignProcessToJobObject" },
+	{ "NtQueryInformationThread",	"Ext_NtQueryInformationThread" },
+};
+
+NTSTATUS KexPatchBoundKernel32NtdllImports(
+	VOID)
+{
+	NTSTATUS Status;
+	UNICODE_STRING Kernel32Name;
+	PVOID Kernel32;
+	PIMAGE_NT_HEADERS NtHeaders;
+	PIMAGE_DATA_DIRECTORY ImportDirectory;
+	PIMAGE_IMPORT_DESCRIPTOR ImportDescriptor;
+	ULONG PatchCount;
+	ULONG Index;
+	PVOID Ntdll;
+	PVOID Map[ARRAYSIZE(KexpKernel32NtdllOverrides)][2];
+	ULONG MapCount;
+
+	RtlInitConstantUnicodeString(&Kernel32Name, L"kernel32.dll");
+	Status = LdrGetDllHandle(NULL, NULL, &Kernel32Name, &Kernel32);
+
+	if (!NT_SUCCESS(Status)) {
+		// Not loaded yet: the DLL notification will rewrite its imports.
+		return STATUS_SUCCESS;
+	}
+
+	Ntdll = KexData->SystemDllBase;
+	MapCount = 0;
+
+	for (Index = 0; Index < ARRAYSIZE(KexpKernel32NtdllOverrides); ++Index) {
+		ANSI_STRING Name;
+		PVOID Original;
+		PVOID Replacement;
+
+		RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index][0]);
+		if (!NT_SUCCESS(LdrGetProcedureAddress(Ntdll, &Name, 0, &Original))) continue;
+		RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index][1]);
+		if (!NT_SUCCESS(LdrGetProcedureAddress(KexData->KexDllBase, &Name, 0, &Replacement))) continue;
+
+		Map[MapCount][0] = Original;
+		Map[MapCount][1] = Replacement;
+		++MapCount;
+	}
+
+	Status = RtlImageNtHeaderEx(
+		RTL_IMAGE_NT_HEADER_EX_FLAG_NO_RANGE_CHECK,
+		Kernel32,
+		0,
+		&NtHeaders);
+
+	if (!NT_SUCCESS(Status)) {
+		return Status;
+	}
+
+	ImportDirectory = &NtHeaders->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+
+	if (NtHeaders->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IMPORT ||
+		ImportDirectory->VirtualAddress == 0) {
+
+		return STATUS_IMAGE_NO_IMPORT_DIRECTORY;
+	}
+
+	PatchCount = 0;
+	ImportDescriptor = (PIMAGE_IMPORT_DESCRIPTOR) RVA_TO_VA(Kernel32, ImportDirectory->VirtualAddress);
+
+	for (; ImportDescriptor->Name != 0; ++ImportDescriptor) {
+		PULONG_PTR Thunk;
+
+		if (!StringEqualIA((PCSTR) RVA_TO_VA(Kernel32, ImportDescriptor->Name), "ntdll.dll") ||
+			ImportDescriptor->FirstThunk == 0) {
+
+			continue;
+		}
+
+		for (Thunk = (PULONG_PTR) RVA_TO_VA(Kernel32, ImportDescriptor->FirstThunk); *Thunk; ++Thunk) {
+			for (Index = 0; Index < MapCount; ++Index) {
+				PVOID BaseAddress;
+				SIZE_T RegionSize;
+				ULONG OldProtect;
+
+				if (*Thunk != (ULONG_PTR) Map[Index][0]) {
+					continue;
+				}
+
+				BaseAddress = Thunk;
+				RegionSize = sizeof(*Thunk);
+
+				Status = NtProtectVirtualMemory(
+					NtCurrentProcess(),
+					&BaseAddress,
+					&RegionSize,
+					PAGE_READWRITE,
+					&OldProtect);
+
+				if (!NT_SUCCESS(Status)) {
+					return Status;
+				}
+
+				*Thunk = (ULONG_PTR) Map[Index][1];
+				++PatchCount;
+
+				BaseAddress = Thunk;
+				RegionSize = sizeof(*Thunk);
+
+				NtProtectVirtualMemory(
+					NtCurrentProcess(),
+					&BaseAddress,
+					&RegionSize,
+					OldProtect,
+					&OldProtect);
+
+				break;
+			}
+		}
+	}
+
+	KexLogInformationEvent(
+		L"Redirected %lu bound kernel32 ntdll import(s) to KexDll.",
+		PatchCount);
+
+	return STATUS_SUCCESS;
+}
+
 NTSTATUS KexRewriteImageImportDirectory(
 	IN	PVOID					ImageBase,
 	IN	PCUNICODE_STRING		BaseImageName,

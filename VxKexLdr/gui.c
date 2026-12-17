@@ -87,9 +87,10 @@ INT_PTR CALLBACK VklDialogProc(
 		// running as admin.
 		//
 
-		ChangeWindowMessageFilterEx(Window, WM_DROPFILES, MSGFLT_ALLOW, NULL);
-		ChangeWindowMessageFilterEx(Window, WM_COPYDATA, MSGFLT_ALLOW, NULL);
-		ChangeWindowMessageFilterEx(Window, WM_COPYGLOBALDATA, MSGFLT_ALLOW, NULL);
+		// Vista has only the process-wide filter (Ex is Windows 7+).
+		ChangeWindowMessageFilter(WM_DROPFILES, MSGFLT_ADD);
+		ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ADD);
+		ChangeWindowMessageFilter(WM_COPYGLOBALDATA, MSGFLT_ADD);
 
 		//
 		// Enable shell autocompletion on edit controls.

@@ -108,6 +108,8 @@
 #pragma comment(linker, "/EXPORT:LsaFreeReturnBuffer=secur32.LsaFreeReturnBuffer")
 #pragma comment(linker, "/EXPORT:LsaGetLogonSessionData=secur32.LsaGetLogonSessionData")
 #pragma comment(linker, "/EXPORT:LsaLogonUser=secur32.LsaLogonUser")
+// sspicli.dll is redirected here; on NT 6.0 LogonUserExExW lives in advapi32.
+#pragma comment(linker, "/EXPORT:LogonUserExExW=advapi32.LogonUserExExW")
 #pragma comment(linker, "/EXPORT:LsaLookupAuthenticationPackage=secur32.LsaLookupAuthenticationPackage")
 #pragma comment(linker, "/EXPORT:LsaRegisterLogonProcess=secur32.LsaRegisterLogonProcess")
 #pragma comment(linker, "/EXPORT:LsaRegisterPolicyChangeNotification=secur32.LsaRegisterPolicyChangeNotification")

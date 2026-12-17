@@ -210,6 +210,7 @@ BOOL WINAPI DllMain(
 			UNICODE_STRING NtdllName;
 			PVOID NtdllBase;
 
+			KexKeepAVrfAliveUntilExit();
 			RtlInitConstantUnicodeString(&NtdllName, L"ntdll.dll");
 			if (NT_SUCCESS(LdrGetDllHandle(NULL, NULL, &NtdllName, &NtdllBase))) {
 				ANSI_STRING NtContinueName;
@@ -250,6 +251,11 @@ BOOL WINAPI DllMain(
 
 		Status = KexInitializeDllRewrite();
 		ASSERT (NT_SUCCESS(Status));
+
+		if (OriginalMajorVersion == 6 && OriginalMinorVersion == 0) {
+			Status = KexPatchBoundKernel32NtdllImports();
+			ASSERT (NT_SUCCESS(Status));
+		}
 
 		//
 		// Register our DLL load/unload callback.

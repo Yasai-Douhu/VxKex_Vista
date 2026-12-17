@@ -1,0 +1,55 @@
+#include <windows.h>
+#include <commctrl.h>
+#include <KexVer.h>
+#include "resource.h"
+
+IDI_SETUP ICON "VxKexSetup.ico"
+1 RT_MANIFEST "VxKexSetup.manifest"
+// The package CAB is produced by build_vxkexsetup.ps1 from the Installer folder.
+IDR_PAYLOAD RCDATA "payload.cab"
+
+1 VERSIONINFO
+FILEVERSION KEX_VERSION_FV
+PRODUCTVERSION KEX_VERSION_FV
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "VxKex NEXT for Windows Vista Setup"
+   VALUE "FileVersion", KEX_VERSION_STR
+   VALUE "ProductVersion", KEX_VERSION_STR
+   VALUE "ProductName", "VxKex NEXT for Windows Vista"
+   VALUE "OriginalFilename", "VxKexSetup.exe"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
+
+IDD_SETUP DIALOGEX 0, 0, 330, 210
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "VxKex Setup"
+FONT 8, "MS Shell Dlg 2", 400, 0, 0x1
+BEGIN
+    ICON            IDI_SETUP, -1, 10, 8, 21, 20
+    LTEXT           "", IDC_HEADING, 40, 10, 280, 14
+    LTEXT           "", IDC_TEXT, 40, 30, 280, 44
+    LTEXT           "", IDC_DIRLABEL, 40, 80, 280, 9
+    EDITTEXT        IDC_DIRECTORY, 40, 91, 222, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "B&rowse...", IDC_BROWSE, 266, 91, 54, 14
+    AUTOCHECKBOX    "Create &Start menu shortcuts", IDC_STARTMENU, 40, 112, 280, 10
+    AUTORADIOBUTTON "Update or &repair VxKex", IDC_REPAIR, 40, 114, 280, 10, WS_GROUP | WS_TABSTOP
+    AUTOCHECKBOX    "", IDC_MOVE, 52, 127, 268, 10
+    AUTORADIOBUTTON "&Uninstall VxKex", IDC_UNINSTALL, 40, 143, 280, 10
+    AUTOCHECKBOX    "&Keep compatibility settings for a later installation", IDC_KEEP, 52, 156, 268, 10
+    CONTROL         "", IDC_PROGRESS, PROGRESS_CLASS, WS_BORDER, 40, 96, 280, 12
+    LTEXT           "", IDC_STATUS, 40, 114, 280, 30
+    CONTROL         "", -1, "Static", SS_ETCHEDHORZ, 0, 178, 330, 1
+    DEFPUSHBUTTON   "&Install", IDOK, 210, 188, 54, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 268, 188, 54, 14
+END

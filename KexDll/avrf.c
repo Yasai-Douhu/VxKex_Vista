@@ -83,3 +83,55 @@ NTSTATUS KexDisableAVrf(
 
 	return STATUS_SUCCESS;
 }
+
+//
+// Vista only. verifier.dll stays initialized for the whole process (see
+// Ext_NtContinue), and its heap thunks remain installed. During ExitProcess the
+// loader sends verifier DLL_PROCESS_DETACH, which destroys its private heap and
+// trackers, but the executable's TLS callbacks (e.g. Rust or C++ thread-local
+// destructors) still run afterwards and call HeapFree through those thunks:
+// verifier!AVrfLogInTracker then dereferences the freed tracker and faults
+// recursively inside its own exception handler. Forward every notification
+// except process detach, so verifier's state outlives all of its callers.
+//
+STATIC PDLL_INIT_ROUTINE KexpVerifierEntryPoint;
+
+STATIC BOOLEAN NTAPI KexpVerifierEntryPointGuard(
+	IN	PVOID	DllBase,
+	IN	ULONG	Reason,
+	IN	PVOID	Context)
+{
+	if (Reason == DLL_PROCESS_DETACH) {
+		return TRUE;
+	}
+
+	return KexpVerifierEntryPoint(DllBase, Reason, Context);
+}
+
+VOID KexKeepAVrfAliveUntilExit(
+	VOID)
+{
+	NTSTATUS Status;
+	UNICODE_STRING VerifierDllName;
+	PVOID VerifierDllBase;
+	PLDR_DATA_TABLE_ENTRY Entry;
+
+	if (KexpVerifierEntryPoint) {
+		return;
+	}
+
+	RtlInitConstantUnicodeString(&VerifierDllName, L"verifier.dll");
+	Status = LdrGetDllHandle(NULL, NULL, &VerifierDllName, &VerifierDllBase);
+	if (!NT_SUCCESS(Status)) {
+		return;
+	}
+
+	Status = LdrFindEntryForAddress(VerifierDllBase, &Entry);
+	if (!NT_SUCCESS(Status) || !Entry->EntryPoint) {
+		return;
+	}
+
+	KexpVerifierEntryPoint = (PDLL_INIT_ROUTINE) Entry->EntryPoint;
+	Entry->EntryPoint = (PVOID) KexpVerifierEntryPointGuard;
+	KexLogDetailEvent(L"verifier.dll process detach is suppressed for the process lifetime.");
+}

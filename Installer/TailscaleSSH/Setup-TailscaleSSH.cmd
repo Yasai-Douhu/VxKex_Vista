@@ -7,11 +7,15 @@ set "HERE=%~dp0"
 set "TSDIR=C:\Tailscale"
 set "SSHDIR=C:\OpenSSH"
 set "SSHDATA=%ProgramData%\ssh"
-set "KEXCFG=C:\VxKex\KexCfg.exe"
+rem VxKex may be installed in Program Files; use the registered KexDir.
+set "KEXDIR="
+for /f "tokens=2,*" %%A in ('reg query "HKLM\SOFTWARE\VXsoft\VxKex" /v KexDir 2^>nul ^| find "KexDir"') do set "KEXDIR=%%B"
+if not defined KEXDIR set "KEXDIR=C:\VxKex"
+set "KEXCFG=%KEXDIR%\KexCfg.exe"
 
 net session >nul 2>&1 || (echo [!] Run this script from an elevated command prompt.& exit /b 1)
 if not exist "%KEXCFG%" (echo [!] VxKex is not installed: %KEXCFG% not found.& exit /b 1)
-if not exist "C:\VxKex\VistaRunCon.exe" (echo [!] C:\VxKex\VistaRunCon.exe not found. Install VxKex Vista 2.0.1 or later.& exit /b 1)
+if not exist "%KEXDIR%\VistaRunCon.exe" (echo [!] %KEXDIR%\VistaRunCon.exe not found. Install VxKex Vista 2.0.1 or later.& exit /b 1)
 for %%F in (tailscale.exe tailscaled.exe) do if not exist "%TSDIR%\%%F" (echo [!] %TSDIR%\%%F not found.& exit /b 1)
 for %%F in (sshd.exe sshd-session.exe sshd-auth.exe ssh-keygen.exe ssh-shellhost.exe sftp-server.exe) do if not exist "%SSHDIR%\%%F" (echo [!] %SSHDIR%\%%F not found.& exit /b 1)
 

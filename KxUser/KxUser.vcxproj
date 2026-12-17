@@ -264,6 +264,7 @@
     <ClCompile Include="sysmetrc.c" />
     <ClCompile Include="timer.c" />
     <ClCompile Include="window.c" />
+    <ClCompile Include="win7user.c" />
     <ClCompile Include="winmsg.c" />
   </ItemGroup>
   <ItemGroup>

@@ -89,7 +89,7 @@ Vista は `ERROR_BAD_TOKEN_TYPE` (1349) を返す。そのため `fork of unpriv
 
 ## インストール手順（Vista 側）
 
-前提: 管理者のコマンドプロンプト。VxKex_Vista 2.0.1.2234 以降を `install.bat` でインストール済みであること。
+前提: 管理者のコマンドプロンプト。VxKex_Vista を `VxKexSetup.exe` でインストール済みであること（2.0.1.2234 以前の `install.bat` 版でも可）。
 
 1. **Tailscale 1.42.0 のバイナリ** を `C:\Tailscale\` に置く（無改変, wintun.dll は不要）。
    公式インストーラー `tailscale-setup-1.42.0.exe`（SHA-256 `5240b5c4f03f6c305f465127b15066c4426df4b223c2c0e94257e2274d20b688`, Tailscale Inc. 署名）は WiX Burn バンドルになっている。
@@ -107,7 +107,7 @@ Vista は `ERROR_BAD_TOKEN_TYPE` (1349) を返す。そのため `fork of unpriv
 3. 接続元 PC の公開鍵（例: `id_ed25519.pub`）を Vista にコピーし、次を実行する:
 
    ```bat
-   C:\VxKex\TailscaleSSH\Setup-TailscaleSSH.cmd C:\path\to\id_ed25519.pub
+   "C:\Program Files\VxKex\TailscaleSSH\Setup-TailscaleSSH.cmd" C:\path\to\id_ed25519.pub
    ```
 
    スクリプトが行うこと:

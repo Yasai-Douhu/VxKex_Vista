@@ -1,5 +1,9 @@
 # VistaSetup development frontend
 
+The release installer is now `VxKexSetup.exe` (see `docs/vxkexsetup-installer.md`).
+It shares `engine.c` with this CLI. `install.bat` and `Run-VxKexSetup.cmd` were
+removed; the notes below describe the earlier batch-based flow.
+
 This native x64 frontend runs on Windows Vista / Server 2008 x64. It uses native
 Vista registry and file transactions and does not load VxKex DLLs. The working
 Installer folder now includes it, and install.bat invokes it through a protected

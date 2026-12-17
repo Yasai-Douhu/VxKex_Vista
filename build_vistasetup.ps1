@@ -28,8 +28,10 @@ New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
 if ($LASTEXITCODE) { throw 'VistaSetup compilation failed' }
 & cl.exe /nologo /c /O1 /Gz /GS- /Zl /DNDEBUG /DUNICODE /D_UNICODE "/Fo$out-stage.obj" "$root\VistaSetup\stage.c"
 if ($LASTEXITCODE) { throw 'VistaSetup staging compilation failed' }
+& cl.exe /nologo /c /O1 /Gz /GS- /Zl /DNDEBUG /DUNICODE /D_UNICODE "/Fo$out-engine.obj" "$root\VistaSetup\engine.c"
+if ($LASTEXITCODE) { throw 'VistaSetup engine compilation failed' }
 & rc.exe /nologo /i "$root\VistaSetup" "/fo$out.res" "$root\VistaSetup\VistaSetup.rc"
 if ($LASTEXITCODE) { throw 'Setup resources failed' }
-& link.exe /nologo /LTCG /NODEFAULTLIB /ENTRY:mainCRTStartup "/MACHINE:$Architecture" /SUBSYSTEM:CONSOLE,6.0 "/OUT:$out.exe" "$out.obj" "$out-stage.obj" "$out.res" $ConfigurationLibrary "$release\KexW32ML\KexW32ML.lib" "$release\KexPathCch\KexPathCch.lib" "$release\KexSmp\KexSmp.lib" "$release\KexMls\KexMls.lib" kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shlwapi.lib ktmw32.lib version.lib taskschd.lib "msvcrt_$Architecture.lib" "ntdll_$Architecture.lib"
+& link.exe /nologo /LTCG /NODEFAULTLIB /ENTRY:mainCRTStartup "/MACHINE:$Architecture" /SUBSYSTEM:CONSOLE,6.0 "/OUT:$out.exe" "$out.obj" "$out-stage.obj" "$out-engine.obj" "$out.res" $ConfigurationLibrary "$release\KexW32ML\KexW32ML.lib" "$release\KexPathCch\KexPathCch.lib" "$release\KexSmp\KexSmp.lib" "$release\KexMls\KexMls.lib" kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shlwapi.lib ktmw32.lib version.lib taskschd.lib "msvcrt_$Architecture.lib" "ntdll_$Architecture.lib"
 if ($LASTEXITCODE) { throw 'VistaSetup link failed' }
 
