@@ -38,7 +38,7 @@ STATIC ULONG KxCfgpConfigureVistaLauncher(HKEY Key, PCWSTR Exe, BOOLEAN Enable)
 	OSVERSIONINFOW Version = {sizeof(Version)};
 	RtlGetVersion(&Version);
 	if (!Enable || Version.dwMajorVersion != 6 || Version.dwMinorVersion != 0 ||
-		(!VistaIsVSCode(Exe) && !VistaRequiresSubsystemLauncher(Exe)))
+		(!VistaUsesElectronLaunchProfile(Exe) && !VistaRequiresSubsystemLauncher(Exe)))
 		return VistaRemoveManagedDebugger(Key);
 	if (!KxCfgGetKexDir(Directory, ARRAYSIZE(Directory))) return GetLastError();
 	Length = lstrlenW(Directory);

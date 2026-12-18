@@ -79,8 +79,34 @@ static BOOL VistaIsVSCode(PCWSTR path) {
         VistaHasProductName(path, L"Visual Studio Code - Insiders");
 }
 
+// Generic Electron detection: the runtime files Electron ships beside its exe
+// plus a packaged app under resources\. Chrome-style browsers keep these files
+// in a version subdirectory and have no resources\app(.asar), so they do not match.
+static BOOL VistaFileExistsBeside(PCWSTR exePath, PCWSTR relative, BOOL directory) {
+    WCHAR path[MAX_PATH]; int i, slash = -1; DWORD attributes;
+    for (i = 0; exePath[i]; ++i) {
+        if (i >= MAX_PATH - 1) return FALSE;
+        path[i] = exePath[i];
+        if (exePath[i] == L'\\' || exePath[i] == L'/') slash = i;
+    }
+    if (slash < 0 || slash + 1 + lstrlenW(relative) >= MAX_PATH) return FALSE;
+    path[slash + 1] = 0;
+    lstrcatW(path, relative);
+    attributes = GetFileAttributesW(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES) return FALSE;
+    return directory ? !!(attributes & FILE_ATTRIBUTE_DIRECTORY) : !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static BOOL VistaIsElectronApp(PCWSTR path) {
+    return VistaFileExistsBeside(path, L"v8_context_snapshot.bin", FALSE) &&
+        VistaFileExistsBeside(path, L"resources.pak", FALSE) &&
+        (VistaFileExistsBeside(path, L"resources\\app.asar", FALSE) ||
+         VistaFileExistsBeside(path, L"resources\\app", TRUE));
+}
+
 static BOOL VistaUsesElectronLaunchProfile(PCWSTR path) {
-    return VistaIsVSCode(path) || VistaHasProductName(path, L"Obsidian");
+    return VistaIsVSCode(path) || VistaHasProductName(path, L"Obsidian") ||
+        VistaIsElectronApp(path);
 }
 
 // Delete only the exact launch command that we own. A replacement debugger

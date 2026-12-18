@@ -85,7 +85,22 @@ KXBASEAPI FARPROC WINAPI Stub_GetProcAddress(
 		}
 		SetLastError(SavedError);
 	}
-	return GetProcAddress(
-		ModuleHandle,
-		ProcedureName);
+
+	{
+		// Mark this lookup as coming from the application (it imports kernel32,
+		// which was rewritten to KxBase), so that KexLdrGetProcedureAddressEx
+		// may fall back to the Kx DLL for names the system DLL lacks.
+		PTEB Teb = NtCurrentTeb();
+		BOOLEAN ReEntrant = Teb->KexLdrShouldRewriteDll;
+		FARPROC Procedure;
+
+		Teb->KexLdrShouldRewriteDll = TRUE;
+		Procedure = GetProcAddress(ModuleHandle, ProcedureName);
+
+		if (!ReEntrant) {
+			Teb->KexLdrShouldRewriteDll = FALSE;
+		}
+
+		return Procedure;
+	}
 }

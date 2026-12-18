@@ -112,3 +112,36 @@ KXBASEAPI VOID WINAPI QueryUnbiasedInterruptTimePrecise(
 	Ext_QueryUnbiasedInterruptTime(UnbiasedInterruptTimePrecise);
 }
 KXBASEAPI BOOL WINAPI Ext_QueryUnbiasedInterruptTime(PULONGLONG UnbiasedTime) { if (UnbiasedTime) { *UnbiasedTime = GetTickCount64() * 10000; return TRUE; } return FALSE; }
+
+//
+// Windows 10 interrupt-time APIs. Newer Go runtimes (e.g. Antigravity's
+// language_server.exe) abort at startup when QueryInterruptTimePrecise cannot
+// be resolved, because it is their monotonic clock source. The result only
+// has to be a monotonic count of 100ns units since boot, which the
+// performance counter provides on Vista.
+//
+
+KXBASEAPI VOID WINAPI QueryInterruptTimePrecise(
+	OUT	PULONGLONG	InterruptTimePrecise)
+{
+	LARGE_INTEGER Counter;
+	LARGE_INTEGER Frequency;
+
+	if (!QueryPerformanceFrequency(&Frequency) || Frequency.QuadPart == 0 ||
+		!QueryPerformanceCounter(&Counter)) {
+
+		*InterruptTimePrecise = GetTickCount64() * 10000;
+		return;
+	}
+
+	*InterruptTimePrecise =
+		((ULONGLONG) Counter.QuadPart / (ULONGLONG) Frequency.QuadPart) * 10000000ULL +
+		(((ULONGLONG) Counter.QuadPart % (ULONGLONG) Frequency.QuadPart) * 10000000ULL) /
+		(ULONGLONG) Frequency.QuadPart;
+}
+
+KXBASEAPI VOID WINAPI QueryInterruptTime(
+	OUT	PULONGLONG	InterruptTime)
+{
+	QueryInterruptTimePrecise(InterruptTime);
+}

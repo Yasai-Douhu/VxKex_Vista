@@ -541,14 +541,92 @@ BOOLEAN KexShouldRewriteImportsOfDll(
 // for Chromium's read-only shared memory (unnamed sections ignore their DACL).
 //
 
-STATIC PCSTR CONST KexpKernel32NtdllOverrides[][2] = {
-	{ "LdrLoadDll",					"KexLdrLoadDll" },
-	{ "LdrGetDllHandle",			"KexLdrGetDllHandle" },
-	{ "LdrGetDllHandleEx",			"KexLdrGetDllHandleEx" },
-	{ "LdrGetProcedureAddress",		"KexLdrGetProcedureAddress" },
-	{ "NtCreateSection",			"Ext_NtCreateSection" },
-	{ "NtAssignProcessToJobObject",	"Ext_NtAssignProcessToJobObject" },
-	{ "NtQueryInformationThread",	"Ext_NtQueryInformationThread" },
+//
+// kernel32's dynamic loader calls (LoadLibrary*, GetModuleHandle*) must keep
+// returning the real system DLL whenever it exists. The Kx* replacement DLLs
+// only re-export what their importers use by name, so handing one out for e.g.
+// GetModuleHandleA("SHELL32") breaks GetProcAddress by ordinal (NSIS 3 crashed
+// calling an unrelated user32 function). Only names the system cannot resolve
+// (bcryptprimitives, api-ms-win-*, ...) fall back to the DLL redirect table.
+//
+
+KEXAPI NTSTATUS NTAPI KexLdrLoadDll(
+	IN	PCWSTR				DllPath OPTIONAL,
+	IN	PULONG				DllCharacteristics OPTIONAL,
+	IN	PCUNICODE_STRING	DllName,
+	OUT	PPVOID				DllHandle);
+
+KEXAPI NTSTATUS NTAPI KexLdrGetDllHandleEx(
+	IN	ULONG				Flags,
+	IN	PCWSTR				DllPath OPTIONAL,
+	IN	PULONG				DllCharacteristics OPTIONAL,
+	IN	PCUNICODE_STRING	DllName,
+	OUT	PPVOID				DllHandle);
+
+STATIC NTSTATUS NTAPI KexpKernel32LdrLoadDll(
+	IN	PCWSTR				DllPath OPTIONAL,
+	IN	PULONG				DllCharacteristics OPTIONAL,
+	IN	PCUNICODE_STRING	DllName,
+	OUT	PPVOID				DllHandle)
+{
+	NTSTATUS Status;
+
+	Status = LdrLoadDll(DllPath, DllCharacteristics, DllName, DllHandle);
+
+	if (Status == STATUS_DLL_NOT_FOUND) {
+		Status = KexLdrLoadDll(DllPath, DllCharacteristics, DllName, DllHandle);
+	}
+
+	return Status;
+}
+
+STATIC NTSTATUS NTAPI KexpKernel32LdrGetDllHandleEx(
+	IN	ULONG				Flags,
+	IN	PCWSTR				DllPath OPTIONAL,
+	IN	PULONG				DllCharacteristics OPTIONAL,
+	IN	PCUNICODE_STRING	DllName,
+	OUT	PPVOID				DllHandle)
+{
+	NTSTATUS Status;
+
+	Status = LdrGetDllHandleEx(Flags, DllPath, DllCharacteristics, DllName, DllHandle);
+
+	if (Status == STATUS_DLL_NOT_FOUND) {
+		Status = KexLdrGetDllHandleEx(Flags, DllPath, DllCharacteristics, DllName, DllHandle);
+	}
+
+	return Status;
+}
+
+STATIC NTSTATUS NTAPI KexpKernel32LdrGetDllHandle(
+	IN	PCWSTR				DllPath OPTIONAL,
+	IN	PULONG				DllCharacteristics OPTIONAL,
+	IN	PCUNICODE_STRING	DllName,
+	OUT	PPVOID				DllHandle)
+{
+	// Vista's LdrGetDllHandle is LdrGetDllHandleEx(UNCHANGED_REFCOUNT, ...).
+	return KexpKernel32LdrGetDllHandleEx(
+		LDR_GET_DLL_HANDLE_EX_UNCHANGED_REFCOUNT,
+		DllPath,
+		DllCharacteristics,
+		DllName,
+		DllHandle);
+}
+
+typedef struct _KEXP_KERNEL32_OVERRIDE {
+	PCSTR	NtdllName;
+	PCSTR	KexDllExport;	// resolved from KexDll's exports when Local is NULL
+	PVOID	Local;
+} KEXP_KERNEL32_OVERRIDE;
+
+STATIC CONST KEXP_KERNEL32_OVERRIDE KexpKernel32NtdllOverrides[] = {
+	{ "LdrLoadDll",					NULL,								(PVOID) KexpKernel32LdrLoadDll },
+	{ "LdrGetDllHandle",			NULL,								(PVOID) KexpKernel32LdrGetDllHandle },
+	{ "LdrGetDllHandleEx",			NULL,								(PVOID) KexpKernel32LdrGetDllHandleEx },
+	{ "LdrGetProcedureAddress",		"KexLdrGetProcedureAddress",		NULL },
+	{ "NtCreateSection",			"Ext_NtCreateSection",				NULL },
+	{ "NtAssignProcessToJobObject",	"Ext_NtAssignProcessToJobObject",	NULL },
+	{ "NtQueryInformationThread",	"Ext_NtQueryInformationThread",		NULL },
 };
 
 NTSTATUS KexPatchBoundKernel32NtdllImports(
@@ -582,10 +660,15 @@ NTSTATUS KexPatchBoundKernel32NtdllImports(
 		PVOID Original;
 		PVOID Replacement;
 
-		RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index][0]);
+		RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index].NtdllName);
 		if (!NT_SUCCESS(LdrGetProcedureAddress(Ntdll, &Name, 0, &Original))) continue;
-		RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index][1]);
-		if (!NT_SUCCESS(LdrGetProcedureAddress(KexData->KexDllBase, &Name, 0, &Replacement))) continue;
+
+		Replacement = KexpKernel32NtdllOverrides[Index].Local;
+
+		if (!Replacement) {
+			RtlInitAnsiString(&Name, KexpKernel32NtdllOverrides[Index].KexDllExport);
+			if (!NT_SUCCESS(LdrGetProcedureAddress(KexData->KexDllBase, &Name, 0, &Replacement))) continue;
+		}
 
 		Map[MapCount][0] = Original;
 		Map[MapCount][1] = Replacement;

@@ -733,6 +733,75 @@ KEXAPI NTSTATUS NTAPI KexLdrGetProcedureAddressEx(
 		ProcedureAddress,
 		Flags);
 
+	if ((Status == STATUS_PROCEDURE_NOT_FOUND || Status == STATUS_ENTRYPOINT_NOT_FOUND) &&
+		ProcedureName != NULL &&
+		NtCurrentTeb()->KexLdrShouldRewriteDll &&
+		DllHandle != KexData->SystemDllBase) {
+
+		NTSTATUS Status2;
+		UNICODE_STRING FullDllName;
+		UNICODE_STRING RewrittenDll;
+		WCHAR RewrittenDllBuffer[MAX_PATH];
+		PVOID RewrittenDllHandle;
+
+		//
+		// On Vista, kernel32's GetModuleHandle/LoadLibrary return the real
+		// system DLL (see KexpKernel32LdrGetDllHandleEx in dllrewrt.c). An
+		// application that does GetProcAddress(GetModuleHandle("kernel32"),
+		// "SetThreadDescription") would therefore miss the implementation that
+		// a static import gets from KxBase. When an application-side named
+		// lookup fails on a rewritten Windows DLL, retry it on the Kx DLL.
+		// Ordinal lookups are never redirected: Kx DLL ordinals are unrelated.
+		//
+
+		RtlInitEmptyUnicodeStringFromTeb(&FullDllName);
+		Status2 = KexLdrGetDllFullName(DllHandle, &FullDllName);
+
+		if (NT_SUCCESS(Status2) && FullDllName.Length != 0) {
+			RtlInitEmptyUnicodeString(&RewrittenDll, RewrittenDllBuffer, sizeof(RewrittenDllBuffer));
+
+			if (RewrittenDll.MaximumLength >= FullDllName.Length) {
+				Status2 = KexRewriteDllPath(&FullDllName, &RewrittenDll);
+			} else {
+				Status2 = STATUS_BUFFER_TOO_SMALL;
+			}
+
+			if (NT_SUCCESS(Status2)) {
+				RewrittenDllHandle = NULL;
+
+				Status2 = LdrGetDllHandleEx(
+					LDR_GET_DLL_HANDLE_EX_UNCHANGED_REFCOUNT,
+					NULL,
+					NULL,
+					&RewrittenDll,
+					&RewrittenDllHandle);
+
+				if (!NT_SUCCESS(Status2)) {
+					Status2 = LdrLoadDll(NULL, NULL, &RewrittenDll, &RewrittenDllHandle);
+				}
+
+				if (NT_SUCCESS(Status2) && RewrittenDllHandle && RewrittenDllHandle != DllHandle) {
+					Status2 = LdrGetProcedureAddressEx(
+						RewrittenDllHandle,
+						ProcedureName,
+						0,
+						ProcedureAddress,
+						Flags);
+
+					if (NT_SUCCESS(Status2)) {
+						KexLogDebugEvent(
+							L"Resolved %hZ from %wZ instead of %wZ",
+							ProcedureName,
+							&RewrittenDll,
+							&FullDllName);
+
+						return Status2;
+					}
+				}
+			}
+		}
+	}
+
 	if (!NT_SUCCESS(Status)) {
 		NTSTATUS Status2;
 		UNICODE_STRING FullDllName;
