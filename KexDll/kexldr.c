@@ -726,15 +726,7 @@ KEXAPI NTSTATUS NTAPI KexLdrGetProcedureAddressEx(
 {
 	NTSTATUS Status;
 
-	Status = LdrGetProcedureAddressEx(
-		DllHandle,
-		ProcedureName,
-		ProcedureNumber,
-		ProcedureAddress,
-		Flags);
-
-	if ((Status == STATUS_PROCEDURE_NOT_FOUND || Status == STATUS_ENTRYPOINT_NOT_FOUND) &&
-		ProcedureName != NULL &&
+	if (ProcedureName != NULL &&
 		NtCurrentTeb()->KexLdrShouldRewriteDll &&
 		DllHandle != KexData->SystemDllBase) {
 
@@ -749,8 +741,11 @@ KEXAPI NTSTATUS NTAPI KexLdrGetProcedureAddressEx(
 		// system DLL (see KexpKernel32LdrGetDllHandleEx in dllrewrt.c). An
 		// application that does GetProcAddress(GetModuleHandle("kernel32"),
 		// "SetThreadDescription") would therefore miss the implementation that
-		// a static import gets from KxBase. When an application-side named
-		// lookup fails on a rewritten Windows DLL, retry it on the Kx DLL.
+		// a static import gets from KxBase, and dynamic lookups of APIs that
+		// Vista has but KxBase overrides (GetFileInformationByHandleEx) would
+		// bypass the override. Resolve application-side named lookups on a
+		// rewritten Windows DLL from the Kx DLL first, exactly like a static
+		// import; Kx DLLs forward everything they do not implement.
 		// Ordinal lookups are never redirected: Kx DLL ordinals are unrelated.
 		//
 
@@ -789,18 +784,19 @@ KEXAPI NTSTATUS NTAPI KexLdrGetProcedureAddressEx(
 						Flags);
 
 					if (NT_SUCCESS(Status2)) {
-						KexLogDebugEvent(
-							L"Resolved %hZ from %wZ instead of %wZ",
-							ProcedureName,
-							&RewrittenDll,
-							&FullDllName);
-
 						return Status2;
 					}
 				}
 			}
 		}
 	}
+
+	Status = LdrGetProcedureAddressEx(
+		DllHandle,
+		ProcedureName,
+		ProcedureNumber,
+		ProcedureAddress,
+		Flags);
 
 	if (!NT_SUCCESS(Status)) {
 		NTSTATUS Status2;

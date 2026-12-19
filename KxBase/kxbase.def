@@ -77,6 +77,7 @@ EXPORTS
 	GetFileInformationByName
 	DeviceIoControl								= Ext_DeviceIoControl
 	WriteFile									= Ext_WriteFile
+	GetFileInformationByHandleEx				= Ext_GetFileInformationByHandleEx
 	ReadFile									= Ext_ReadFile
 
 	;; time.c
@@ -207,6 +208,20 @@ EXPORTS
 	;; process.c
 	IsProcessInJob							= Ext_IsProcessInJob
 	UpdateProcThreadAttribute				= Ext_UpdateProcThreadAttribute
+	InitializeProcThreadAttributeList		= Ext_InitializeProcThreadAttributeList
+	DeleteProcThreadAttributeList			= Ext_DeleteProcThreadAttributeList
+	CreateProcessW							= Ext_CreateProcessW
+	CreateProcessA							= Ext_CreateProcessA
+	CreateProcessAsUserW					= Ext_CreateProcessAsUserW
+	HeapFree								= Ext_HeapFree
+	CreatePseudoConsole
+	ResizePseudoConsole
+	ClosePseudoConsole
+	ConptyCreatePseudoConsole
+	ConptyResizePseudoConsole
+	ConptyClosePseudoConsole
+	ConptyReleasePseudoConsole
+	ConptyClearPseudoConsole
 
 	;; module.c
 	GetModuleHandleA						= Ext_GetModuleHandleA

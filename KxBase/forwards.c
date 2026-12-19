@@ -168,11 +168,11 @@
 #pragma comment(linker, "/EXPORT:CreatePipe=kernel32.CreatePipe")
 #pragma comment(linker, "/EXPORT:CreatePrivateNamespaceA=kernel32.CreatePrivateNamespaceA")
 #pragma comment(linker, "/EXPORT:CreatePrivateNamespaceW=kernel32.CreatePrivateNamespaceW")
-#pragma comment(linker, "/EXPORT:CreateProcessA=kernel32.CreateProcessA")
-#pragma comment(linker, "/EXPORT:CreateProcessAsUserW=kernel32.CreateProcessAsUserW")
+// #pragma comment(linker, "/EXPORT:CreateProcessA=kernel32.CreateProcessA") // see conpty.c
+// #pragma comment(linker, "/EXPORT:CreateProcessAsUserW=kernel32.CreateProcessAsUserW") // see conpty.c
 #pragma comment(linker, "/EXPORT:CreateProcessInternalA=kernel32.CreateProcessInternalA")
 #pragma comment(linker, "/EXPORT:CreateProcessInternalW=kernel32.CreateProcessInternalW")
-#pragma comment(linker, "/EXPORT:CreateProcessW=kernel32.CreateProcessW")
+// #pragma comment(linker, "/EXPORT:CreateProcessW=kernel32.CreateProcessW") // see conpty.c
 #pragma comment(linker, "/EXPORT:CreateRemoteThread=kernel32.CreateRemoteThread")
 #pragma comment(linker, "/EXPORT:CreateRemoteThreadEx=kernel32.CreateRemoteThreadEx")
 #pragma comment(linker, "/EXPORT:CreateSemaphoreA=kernel32.CreateSemaphoreA")
@@ -218,7 +218,7 @@
 #pragma comment(linker, "/EXPORT:DeleteFileTransactedA=kernel32.DeleteFileTransactedA")
 #pragma comment(linker, "/EXPORT:DeleteFileTransactedW=kernel32.DeleteFileTransactedW")
 #pragma comment(linker, "/EXPORT:DeleteFileW=kernel32.DeleteFileW")
-#pragma comment(linker, "/EXPORT:DeleteProcThreadAttributeList=kernel32.DeleteProcThreadAttributeList")
+// #pragma comment(linker, "/EXPORT:DeleteProcThreadAttributeList=kernel32.DeleteProcThreadAttributeList") // see conpty.c
 #pragma comment(linker, "/EXPORT:DeleteTimerQueue=kernel32.DeleteTimerQueue")
 #pragma comment(linker, "/EXPORT:DeleteTimerQueueEx=kernel32.DeleteTimerQueueEx")
 #pragma comment(linker, "/EXPORT:DeleteTimerQueueTimer=kernel32.DeleteTimerQueueTimer")
@@ -492,7 +492,7 @@
 #pragma comment(linker, "/EXPORT:GetFileAttributesW=kernel32.GetFileAttributesW")
 #pragma comment(linker, "/EXPORT:GetFileBandwidthReservation=kernel32.GetFileBandwidthReservation")
 #pragma comment(linker, "/EXPORT:GetFileInformationByHandle=kernel32.GetFileInformationByHandle")
-#pragma comment(linker, "/EXPORT:GetFileInformationByHandleEx=kernel32.GetFileInformationByHandleEx")
+//#pragma comment(linker, "/EXPORT:GetFileInformationByHandleEx=kernel32.GetFileInformationByHandleEx") // see file.c
 #pragma comment(linker, "/EXPORT:GetFileMUIInfo=kernel32.GetFileMUIInfo")
 #pragma comment(linker, "/EXPORT:GetFileMUIPath=kernel32.GetFileMUIPath")
 #pragma comment(linker, "/EXPORT:GetFileSize=kernel32.GetFileSize")
@@ -719,7 +719,7 @@
 #pragma comment(linker, "/EXPORT:HeapCompact=kernel32.HeapCompact")
 //#pragma comment(linker, "/EXPORT:HeapCreate=kernel32.HeapCreate")
 #pragma comment(linker, "/EXPORT:HeapDestroy=kernel32.HeapDestroy")
-#pragma comment(linker, "/EXPORT:HeapFree=kernel32.HeapFree")
+// #pragma comment(linker, "/EXPORT:HeapFree=kernel32.HeapFree") // see conpty.c
 #pragma comment(linker, "/EXPORT:HeapLock=kernel32.HeapLock")
 #pragma comment(linker, "/EXPORT:HeapQueryInformation=kernel32.HeapQueryInformation")
 #pragma comment(linker, "/EXPORT:HeapReAlloc=kernel32.HeapReAlloc")
@@ -742,7 +742,7 @@
 //#pragma comment(linker, "/EXPORT:InitializeCriticalSection=kernel32.InitializeCriticalSection")
 //#pragma comment(linker, "/EXPORT:InitializeCriticalSectionAndSpinCount=kernel32.InitializeCriticalSectionAndSpinCount")
 //#pragma comment(linker, "/EXPORT:InitializeCriticalSectionEx=kernel32.InitializeCriticalSectionEx")
-#pragma comment(linker, "/EXPORT:InitializeProcThreadAttributeList=kernel32.InitializeProcThreadAttributeList")
+// #pragma comment(linker, "/EXPORT:InitializeProcThreadAttributeList=kernel32.InitializeProcThreadAttributeList") // see conpty.c
 #pragma comment(linker, "/EXPORT:InitializeSListHead=kernel32.InitializeSListHead")
 #pragma comment(linker, "/EXPORT:InitializeSRWLock=kernel32.InitializeSRWLock")
 #pragma comment(linker, "/EXPORT:InterlockedFlushSList=kernel32.InterlockedFlushSList")

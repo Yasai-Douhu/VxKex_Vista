@@ -79,6 +79,7 @@ $kxBaseSrc = @(
     (Join-Path $KXBASE_DIR "conansi.c"),
     (Join-Path $KXBASE_DIR "console.c"),
     (Join-Path $KXBASE_DIR "consup.c"),
+    (Join-Path $KXBASE_DIR "conpty.c"),
     (Join-Path $KXBASE_DIR "critsect.c"),
     (Join-Path $KXBASE_DIR "file.c"),
     (Join-Path $KXBASE_DIR "geoname.c"),

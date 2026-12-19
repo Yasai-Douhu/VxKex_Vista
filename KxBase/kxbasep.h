@@ -49,6 +49,31 @@ EXTERN BOOL IsVMwareInstallationLauncher;
 #endif
 
 //
+// conpty.c / process.c
+//
+
+BOOL KxBasepConPtyUpdateAttribute(
+	IN	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList,
+	IN	ULONG						Flags,
+	IN	ULONG_PTR					Attribute,
+	IN	PVOID						Value,
+	IN	SIZE_T						Size,
+	OUT	PVOID						PreviousValue OPTIONAL,
+	OUT	PSIZE_T						ReturnSize OPTIONAL,
+	OUT	PBOOL						Handled);
+
+VOID KxBasepConPtyRecordAttribute(
+	IN	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList,
+	IN	ULONG_PTR					Attribute);
+
+VOID KxBasepProcTrace(
+	IN	PCSTR	Format,
+	IN	...);
+
+VOID KxBasepReleaseFilteredHandleList(
+	IN	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList);
+
+//
 // module.c
 //
 

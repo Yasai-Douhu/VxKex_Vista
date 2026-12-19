@@ -380,3 +380,205 @@ KXBASEAPI BOOL WINAPI Ext_WriteFile(
 		NumberOfBytesWritten,
 		Overlapped);
 }
+
+//
+// GetFileInformationByHandleEx: Windows 8 added information classes that the
+// Vista kernel32 rejects with ERROR_INVALID_PARAMETER. Go's os.ReadDir picks
+// FileFullDirectoryRestartInfo whenever the volume does not report
+// FILE_SUPPORTS_OPEN_BY_FILE_ID (Vista NTFS does not), so every directory
+// listing in Go programs such as Antigravity's language_server.exe failed.
+// The Windows 8 classes map directly onto NT information classes Vista has.
+//
+
+#define KXP_FILE_FULL_DIRECTORY_INFO			14
+#define KXP_FILE_FULL_DIRECTORY_RESTART_INFO	15
+#define KXP_FILE_STORAGE_INFO					16
+#define KXP_FILE_ALIGNMENT_INFO					17
+#define KXP_FILE_ID_INFO						18
+
+#define KXP_NT_FILE_FULL_DIRECTORY_INFORMATION	2
+#define KXP_NT_FILE_INTERNAL_INFORMATION		6
+#define KXP_NT_FILE_ALIGNMENT_INFORMATION		17
+#define KXP_NT_FILE_FS_VOLUME_INFORMATION		1
+#define KXP_NT_FILE_FS_SIZE_INFORMATION			3
+
+typedef struct _KXP_FILE_FS_VOLUME_INFORMATION {
+	LARGE_INTEGER	VolumeCreationTime;
+	ULONG			VolumeSerialNumber;
+	ULONG			VolumeLabelLength;
+	BOOLEAN			SupportsObjects;
+	WCHAR			VolumeLabel[1];
+} KXP_FILE_FS_VOLUME_INFORMATION;
+
+typedef struct _KXP_FILE_FS_SIZE_INFORMATION {
+	LARGE_INTEGER	TotalAllocationUnits;
+	LARGE_INTEGER	AvailableAllocationUnits;
+	ULONG			SectorsPerAllocationUnit;
+	ULONG			BytesPerSector;
+} KXP_FILE_FS_SIZE_INFORMATION;
+
+typedef struct _KXP_FILE_STORAGE_INFO {
+	ULONG LogicalBytesPerSector;
+	ULONG PhysicalBytesPerSectorForAtomicity;
+	ULONG PhysicalBytesPerSectorForPerformance;
+	ULONG FileSystemEffectivePhysicalBytesPerSectorForAtomicity;
+	ULONG Flags;
+	ULONG ByteOffsetForSectorAlignment;
+	ULONG ByteOffsetForPartitionAlignment;
+} KXP_FILE_STORAGE_INFO_DATA;
+
+typedef struct _KXP_FILE_ID_INFO {
+	ULONGLONG	VolumeSerialNumber;
+	BYTE		FileId[16];
+} KXP_FILE_ID_INFO_DATA;
+
+NTSYSCALLAPI NTSTATUS NTAPI NtQueryVolumeInformationFile(
+	IN	HANDLE				FileHandle,
+	OUT	PIO_STATUS_BLOCK	IoStatusBlock,
+	OUT	PVOID				FsInformation,
+	IN	ULONG				Length,
+	IN	ULONG				FsInformationClass);
+
+STATIC NTSTATUS KxBasepWaitIo(
+	IN		HANDLE				FileHandle,
+	IN		NTSTATUS			Status,
+	IN OUT	PIO_STATUS_BLOCK	IoStatusBlock)
+{
+	if (Status == STATUS_PENDING) {
+		Status = NtWaitForSingleObject(FileHandle, FALSE, NULL);
+
+		if (NT_SUCCESS(Status)) {
+			Status = IoStatusBlock->Status;
+		}
+	}
+
+	return Status;
+}
+
+KXBASEAPI BOOL WINAPI Ext_GetFileInformationByHandleEx(
+	IN	HANDLE	FileHandle,
+	IN	ULONG	FileInformationClass,
+	OUT	PVOID	FileInformation,
+	IN	ULONG	BufferSize)
+{
+	NTSTATUS Status;
+	IO_STATUS_BLOCK IoStatusBlock;
+
+	switch (FileInformationClass) {
+	case KXP_FILE_FULL_DIRECTORY_INFO:
+	case KXP_FILE_FULL_DIRECTORY_RESTART_INFO:
+		// FILE_FULL_DIR_INFO has the same layout as FILE_FULL_DIR_INFORMATION.
+		Status = NtQueryDirectoryFile(
+			FileHandle,
+			NULL,
+			NULL,
+			NULL,
+			&IoStatusBlock,
+			FileInformation,
+			BufferSize,
+			(FILE_INFORMATION_CLASS) KXP_NT_FILE_FULL_DIRECTORY_INFORMATION,
+			FALSE,
+			NULL,
+			(BOOLEAN) (FileInformationClass == KXP_FILE_FULL_DIRECTORY_RESTART_INFO));
+
+		Status = KxBasepWaitIo(FileHandle, Status, &IoStatusBlock);
+		break;
+
+	case KXP_FILE_ALIGNMENT_INFO:
+		Status = NtQueryInformationFile(
+			FileHandle,
+			&IoStatusBlock,
+			FileInformation,
+			BufferSize,
+			(FILE_INFORMATION_CLASS) KXP_NT_FILE_ALIGNMENT_INFORMATION);
+		break;
+
+	case KXP_FILE_ID_INFO:
+		{
+			KXP_FILE_ID_INFO_DATA *IdInfo;
+			UCHAR VolumeBuffer[sizeof(KXP_FILE_FS_VOLUME_INFORMATION) + 64 * sizeof(WCHAR)];
+			LARGE_INTEGER InternalId;
+
+			if (BufferSize < sizeof(KXP_FILE_ID_INFO_DATA)) {
+				Status = STATUS_INFO_LENGTH_MISMATCH;
+				break;
+			}
+
+			Status = NtQueryVolumeInformationFile(
+				FileHandle,
+				&IoStatusBlock,
+				VolumeBuffer,
+				sizeof(VolumeBuffer),
+				KXP_NT_FILE_FS_VOLUME_INFORMATION);
+
+			if (Status == STATUS_BUFFER_OVERFLOW) {
+				Status = STATUS_SUCCESS; // label truncated; serial is present
+			}
+
+			if (!NT_SUCCESS(Status)) {
+				break;
+			}
+
+			Status = NtQueryInformationFile(
+				FileHandle,
+				&IoStatusBlock,
+				&InternalId,
+				sizeof(InternalId),
+				(FILE_INFORMATION_CLASS) KXP_NT_FILE_INTERNAL_INFORMATION);
+
+			if (!NT_SUCCESS(Status)) {
+				break;
+			}
+
+			IdInfo = (KXP_FILE_ID_INFO_DATA *) FileInformation;
+			IdInfo->VolumeSerialNumber = ((KXP_FILE_FS_VOLUME_INFORMATION *) VolumeBuffer)->VolumeSerialNumber;
+			RtlZeroMemory(IdInfo->FileId, sizeof(IdInfo->FileId));
+			RtlCopyMemory(IdInfo->FileId, &InternalId, sizeof(InternalId));
+		}
+		break;
+
+	case KXP_FILE_STORAGE_INFO:
+		{
+			KXP_FILE_STORAGE_INFO_DATA *StorageInfo;
+			KXP_FILE_FS_SIZE_INFORMATION SizeInfo;
+
+			if (BufferSize < sizeof(KXP_FILE_STORAGE_INFO_DATA)) {
+				Status = STATUS_INFO_LENGTH_MISMATCH;
+				break;
+			}
+
+			Status = NtQueryVolumeInformationFile(
+				FileHandle,
+				&IoStatusBlock,
+				&SizeInfo,
+				sizeof(SizeInfo),
+				KXP_NT_FILE_FS_SIZE_INFORMATION);
+
+			if (!NT_SUCCESS(Status)) {
+				break;
+			}
+
+			StorageInfo = (KXP_FILE_STORAGE_INFO_DATA *) FileInformation;
+			RtlZeroMemory(StorageInfo, sizeof(*StorageInfo));
+			StorageInfo->LogicalBytesPerSector = SizeInfo.BytesPerSector;
+			StorageInfo->PhysicalBytesPerSectorForAtomicity = SizeInfo.BytesPerSector;
+			StorageInfo->PhysicalBytesPerSectorForPerformance = SizeInfo.BytesPerSector;
+			StorageInfo->FileSystemEffectivePhysicalBytesPerSectorForAtomicity = SizeInfo.BytesPerSector;
+		}
+		break;
+
+	default:
+		return GetFileInformationByHandleEx(
+			FileHandle,
+			(FILE_INFO_BY_HANDLE_CLASS) FileInformationClass,
+			FileInformation,
+			BufferSize);
+	}
+
+	if (!NT_SUCCESS(Status)) {
+		BaseSetLastNTError(Status);
+		return FALSE;
+	}
+
+	return TRUE;
+}

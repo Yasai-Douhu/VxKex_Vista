@@ -280,6 +280,119 @@ KXBASEAPI BOOL WINAPI Ext_IsProcessInJob(
 	return IsProcessInJob(ProcessHandle, JobHandle, IsInJob);
 }
 
+//
+// NT 6.0 console handles belong to CSRSS, not the kernel handle table. A
+// HANDLE_LIST that mixes them with pipes is accepted by the native function,
+// but the child then gets invalid standard pipe handles (docs/git-console-
+// clone.md). Rejecting such a list only helps callers that have a fallback
+// (Git); Go, Python and others simply fail ("The parameter is incorrect").
+//
+// Instead, hand the native function a private copy without the console
+// handles. A pipe-only list inherits correctly, and console handles still
+// reach a child on the same console through STARTUPINFO, as they do on NT 6.0
+// without any list. The caller's array is never modified. The copy must stay
+// valid until CreateProcess, so it is kept per attribute list and released by
+// DeleteProcThreadAttributeList (or when the same list is updated again).
+//
+
+#define KXP_MAX_FILTERED_LISTS 64
+
+typedef struct _KXP_FILTERED_HANDLE_LIST {
+	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList;
+	PHANDLE						Handles;
+} KXP_FILTERED_HANDLE_LIST;
+
+STATIC KXP_FILTERED_HANDLE_LIST FilteredHandleLists[KXP_MAX_FILTERED_LISTS];
+STATIC RTL_SRWLOCK FilteredHandleListLock = {0};
+
+STATIC BOOLEAN KxBasepIsLegacyConsoleHandle(
+	IN	HANDLE	Handle)
+{
+	return (Handle != INVALID_HANDLE_VALUE &&
+			((ULONG_PTR) Handle & 3) == 3 &&
+			GetFileType(Handle) == FILE_TYPE_CHAR);
+}
+
+STATIC VOID KxBasepStoreFilteredHandleList(
+	IN	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList,
+	IN	PHANDLE						Handles)
+{
+	ULONG Index;
+	PHANDLE Previous;
+	PHANDLE Evicted;
+
+	Previous = NULL;
+	Evicted = NULL;
+
+	RtlAcquireSRWLockExclusive(&FilteredHandleListLock);
+
+	for (Index = 0; Index < KXP_MAX_FILTERED_LISTS; ++Index) {
+		if (FilteredHandleLists[Index].AttributeList == AttributeList) {
+			Previous = FilteredHandleLists[Index].Handles;
+			FilteredHandleLists[Index].Handles = Handles;
+			goto Done;
+		}
+	}
+
+	for (Index = 0; Index < KXP_MAX_FILTERED_LISTS; ++Index) {
+		if (FilteredHandleLists[Index].AttributeList == NULL) {
+			FilteredHandleLists[Index].AttributeList = AttributeList;
+			FilteredHandleLists[Index].Handles = Handles;
+			goto Done;
+		}
+	}
+
+	//
+	// Table full: callers that never delete their lists. Keep the newest
+	// entry and intentionally leak the oldest copy (a few bytes) rather than
+	// free memory that a pending CreateProcess might still reference.
+	//
+
+	Evicted = FilteredHandleLists[0].Handles;
+	RtlMoveMemory(&FilteredHandleLists[0], &FilteredHandleLists[1],
+				  sizeof(FilteredHandleLists[0]) * (KXP_MAX_FILTERED_LISTS - 1));
+	FilteredHandleLists[KXP_MAX_FILTERED_LISTS - 1].AttributeList = AttributeList;
+	FilteredHandleLists[KXP_MAX_FILTERED_LISTS - 1].Handles = Handles;
+	UNREFERENCED_PARAMETER(Evicted);
+
+Done:
+	RtlReleaseSRWLockExclusive(&FilteredHandleListLock);
+
+	if (Previous) {
+		RtlFreeHeap(RtlProcessHeap(), 0, Previous);
+	}
+}
+
+VOID KxBasepReleaseFilteredHandleList(
+	IN	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList)
+{
+	ULONG Index;
+	PHANDLE Handles;
+
+	Handles = NULL;
+
+	if (!AttributeList) {
+		return;
+	}
+
+	RtlAcquireSRWLockExclusive(&FilteredHandleListLock);
+
+	for (Index = 0; Index < KXP_MAX_FILTERED_LISTS; ++Index) {
+		if (FilteredHandleLists[Index].AttributeList == AttributeList) {
+			Handles = FilteredHandleLists[Index].Handles;
+			FilteredHandleLists[Index].AttributeList = NULL;
+			FilteredHandleLists[Index].Handles = NULL;
+			break;
+		}
+	}
+
+	RtlReleaseSRWLockExclusive(&FilteredHandleListLock);
+
+	if (Handles) {
+		RtlFreeHeap(RtlProcessHeap(), 0, Handles);
+	}
+}
+
 KXBASEAPI BOOL WINAPI Ext_UpdateProcThreadAttribute(
 	IN OUT	PPROC_THREAD_ATTRIBUTE_LIST	AttributeList,
 	IN		ULONG						Flags,
@@ -292,22 +405,90 @@ KXBASEAPI BOOL WINAPI Ext_UpdateProcThreadAttribute(
 	BOOLEAN Success;
 	BOOLEAN AlreadyTriedAgain;
 	ULONG MitigationPolicy;
+	BOOL PtyHandled;
 
-	// NT 6.0 console handles belong to CSRSS, not the kernel handle table.
-	// Accepting one in HANDLE_LIST can create a child with invalid standard
-	// pipe handles. Reject the unsupported list so callers can explicitly
-	// choose their normal CreateProcess fallback instead of losing stdin/out.
+	//
+	// PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE goes to the ConPTY provider.
+	//
+
+	Success = (BOOLEAN) KxBasepConPtyUpdateAttribute(
+		AttributeList, Flags, Attribute, Value, Size,
+		PreviousValue, ReturnSize, &PtyHandled);
+
+	if (PtyHandled) {
+		KxBasepProcTrace("UpdateProcThreadAttribute(pty) list=%p attr=%Ix size=%Iu ok=%d err=%lu\r\n",
+						 AttributeList, Attribute, Size, Success, Success ? 0 : GetLastError());
+		return Success;
+	}
+
 	if (OriginalMajorVersion == 6 && OriginalMinorVersion == 0 &&
 		Attribute == PROC_THREAD_ATTRIBUTE_HANDLE_LIST && Value &&
-		Size % sizeof(HANDLE) == 0) {
+		Size != 0 && Size % sizeof(HANDLE) == 0) {
+
 		SIZE_T Index;
-		for (Index = 0; Index < Size / sizeof(HANDLE); ++Index) {
-			HANDLE Handle = ((PHANDLE) Value)[Index];
-			if (Handle != INVALID_HANDLE_VALUE && ((ULONG_PTR) Handle & 3) == 3 &&
-				GetFileType(Handle) == FILE_TYPE_CHAR) {
-				SetLastError(ERROR_INVALID_PARAMETER);
+		SIZE_T Count;
+		SIZE_T Kept;
+		PHANDLE Source;
+		PHANDLE Filtered;
+		BOOLEAN HasConsoleHandle;
+
+		Source = (PHANDLE) Value;
+		Count = Size / sizeof(HANDLE);
+		HasConsoleHandle = FALSE;
+
+		for (Index = 0; Index < Count; ++Index) {
+			if (KxBasepIsLegacyConsoleHandle(Source[Index])) {
+				HasConsoleHandle = TRUE;
+				break;
+			}
+		}
+
+		if (HasConsoleHandle) {
+			Filtered = (PHANDLE) RtlAllocateHeap(RtlProcessHeap(), 0, Size);
+			if (!Filtered) {
+				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 				return FALSE;
 			}
+
+			Kept = 0;
+
+			for (Index = 0; Index < Count; ++Index) {
+				if (!KxBasepIsLegacyConsoleHandle(Source[Index])) {
+					Filtered[Kept++] = Source[Index];
+				}
+			}
+
+			KexLogDebugEvent(
+				L"Removed %Iu legacy console handle(s) from a HANDLE_LIST of %Iu.",
+				Count - Kept, Count);
+
+			if (Kept == 0) {
+				//
+				// Nothing kernel-side left to restrict. The standard handles
+				// travel through STARTUPINFO; just don't add the attribute.
+				//
+
+				RtlFreeHeap(RtlProcessHeap(), 0, Filtered);
+				return TRUE;
+			}
+
+			Success = UpdateProcThreadAttribute(
+				AttributeList, Flags, Attribute, Filtered,
+				Kept * sizeof(HANDLE), PreviousValue, ReturnSize);
+
+			KxBasepProcTrace("UpdateProcThreadAttribute(handle list) list=%p kept=%Iu of %Iu ok=%d err=%lu\r\n",
+							 AttributeList, Kept, Count, Success, Success ? 0 : GetLastError());
+
+			if (Success) {
+				KxBasepStoreFilteredHandleList(AttributeList, Filtered);
+				KxBasepConPtyRecordAttribute(AttributeList, Attribute);
+			} else {
+				ULONG LastError = GetLastError();
+				RtlFreeHeap(RtlProcessHeap(), 0, Filtered);
+				SetLastError(LastError);
+			}
+
+			return Success;
 		}
 	}
 
@@ -383,6 +564,13 @@ TryAgain:
 
 		SetLastError(LastError);
 	}
+
+	if (Success) {
+		KxBasepConPtyRecordAttribute(AttributeList, Attribute);
+	}
+
+	KxBasepProcTrace("UpdateProcThreadAttribute list=%p flags=%lx attr=%Ix size=%Iu ok=%d err=%lu\r\n",
+					 AttributeList, Flags, Attribute, Size, Success, Success ? 0 : GetLastError());
 
 	return Success;
 }

@@ -53,3 +53,15 @@ References:
 - https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute
 - https://github.com/git-for-windows/git/blob/main/compat/mingw.c
 - https://github.com/rprichard/win32-console-docs (legacy console inheritance experiments)
+
+## Update (2026-12-18): filter instead of reject
+
+Rejecting the list only helps callers with a fallback. Go (Antigravity's
+language server) and others have none and failed with ERROR_INVALID_PARAMETER.
+KxBase now passes the native function a private copy of the list with the
+legacy console handles removed; the caller's array is still not modified, and
+the copy is freed by DeleteProcThreadAttributeList. A pipe-only list inherits
+correctly (the pipe-only probe above), so Git now succeeds without needing its
+fallback. Console handles reach a child on the same console via STARTUPINFO.
+See docs/antigravity-vista.md section 7.
+
