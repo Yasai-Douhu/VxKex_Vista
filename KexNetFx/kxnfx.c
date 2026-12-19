@@ -615,6 +615,173 @@ static BOOLEAN KxNfxIsForcedRewrite(LPCWSTR FileName, SIZE_T Length)
 
 typedef HMODULE (WINAPI *PFN_LOAD_LIBRARY_EX_W)(LPCWSTR, HANDLE, DWORD);
 
+//
+// Without VxKex (no KexDll in the process - e.g. powershell.exe, whose 32-bit
+// and 64-bit images share a name so an IFEO entry would break WOW64 on NT
+// 6.0) there is no import rewrite to give secur32 the KxSChanl package. Do
+// the two pieces process-locally instead:
+//   1. secur32's RegQueryValueExW import is patched so that reading
+//      SecurityProviders appends ",kxschanl.dll" (what KxAdvapi does under
+//      VxKex), so secur32 loads KxSChanl as an SSP.
+//   2. The CLR's SSPI library becomes KxCryp, whose AcquireCredentialsHandle
+//      asks for KxSChanl first and falls back to Schannel.
+// Only the CLR's own SSPI loads take this path; native code is untouched.
+//
+
+typedef LONG (WINAPI *PFN_REG_QUERY_VALUE_EX_W)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+static PFN_REG_QUERY_VALUE_EX_W KxNfxRealRegQueryValueExW;
+
+NTSYSAPI NTSTATUS NTAPI NtProtectVirtualMemory(HANDLE, PVOID *, PSIZE_T, ULONG, PULONG);
+#ifndef NtCurrentProcess
+#define NtCurrentProcess() ((HANDLE) (LONG_PTR) -1)
+#endif
+LONG __cdecl _InterlockedCompareExchange(LONG volatile *, LONG, LONG);
+#pragma intrinsic(_InterlockedCompareExchange)
+
+static BOOLEAN KxNfxEqualIW(LPCWSTR A, LPCWSTR B)
+{
+	for (;; ++A, ++B) {
+		WCHAR X = *A, Y = *B;
+		if (X >= L'A' && X <= L'Z') X += L'a' - L'A';
+		if (Y >= L'A' && Y <= L'Z') Y += L'a' - L'A';
+		if (X != Y) return FALSE;
+		if (!X) return TRUE;
+	}
+}
+
+static BOOLEAN KxNfxEqualIA(LPCSTR A, LPCSTR B)
+{
+	for (;; ++A, ++B) {
+		CHAR X = *A, Y = *B;
+		if (X >= 'A' && X <= 'Z') X += 'a' - 'A';
+		if (Y >= 'A' && Y <= 'Z') Y += 'a' - 'A';
+		if (X != Y) return FALSE;
+		if (!X) return TRUE;
+	}
+}
+
+static BOOLEAN KxNfxContainsIW(LPCWSTR Text, ULONG Cch, LPCWSTR Needle)
+{
+	ULONG Start, Index;
+
+	for (Start = 0; Start < Cch; ++Start) {
+		for (Index = 0; Needle[Index] && Start + Index < Cch; ++Index) {
+			WCHAR X = Text[Start + Index], Y = Needle[Index];
+			if (X >= L'A' && X <= L'Z') X += L'a' - L'A';
+			if (X != Y) break;
+		}
+		if (!Needle[Index]) return TRUE;
+	}
+	return FALSE;
+}
+
+static LONG WINAPI KxNfxRegQueryValueExW(HKEY Key, LPCWSTR Name, LPDWORD Reserved,
+	LPDWORD Type, LPBYTE Value, LPDWORD Size)
+{
+	static const WCHAR Provider[] = L",kxschanl.dll";
+	ULONG Capacity = (Value && Size) ? *Size : 0;
+	ULONG NativeType = 0;
+	ULONG NativeSize, Required, Index;
+	LONG Status;
+
+	if (!Name || !Size || Reserved || !KxNfxEqualIW(Name, L"SecurityProviders")) {
+		return KxNfxRealRegQueryValueExW(Key, Name, Reserved, Type, Value, Size);
+	}
+
+	Status = KxNfxRealRegQueryValueExW(Key, Name, Reserved, &NativeType, Value, Size);
+	if (Type) *Type = NativeType;
+	if ((Status != ERROR_SUCCESS && Status != ERROR_MORE_DATA) || NativeType != REG_SZ ||
+		*Size < sizeof(WCHAR) || (*Size & 1) || *Size > 0x10000) {
+		return Status;
+	}
+
+	if (Status == ERROR_SUCCESS && Value &&
+		KxNfxContainsIW((LPCWSTR) Value, *Size / sizeof(WCHAR), L"kxschanl")) {
+		return Status;
+	}
+
+	NativeSize = *Size;
+	Required = NativeSize + sizeof(Provider) - sizeof(WCHAR);
+	*Size = Required;
+	if (!Value || Status == ERROR_MORE_DATA || Capacity < Required) {
+		return Value ? ERROR_MORE_DATA : ERROR_SUCCESS;
+	}
+
+	if (((PWSTR) Value)[NativeSize / sizeof(WCHAR) - 1] != L'\0') {
+		*Size = NativeSize;
+		return Status;
+	}
+
+	for (Index = 0; Index < sizeof(Provider) / sizeof(WCHAR); ++Index) {
+		((PWSTR) Value)[NativeSize / sizeof(WCHAR) - 1 + Index] = Provider[Index];
+	}
+
+	return ERROR_SUCCESS;
+}
+
+static PVOID *KxNfxFindImportSlot(PVOID Module, LPCSTR DllName, LPCSTR ProcName)
+{
+	PBYTE Base = (PBYTE) Module;
+	PIMAGE_NT_HEADERS Nt = (PIMAGE_NT_HEADERS) (Base + ((PIMAGE_DOS_HEADER) Base)->e_lfanew);
+	IMAGE_DATA_DIRECTORY Directory = Nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	PIMAGE_IMPORT_DESCRIPTOR Descriptor;
+
+	if (!Directory.VirtualAddress) return NULL;
+
+	for (Descriptor = (PIMAGE_IMPORT_DESCRIPTOR) (Base + Directory.VirtualAddress); Descriptor->Name; ++Descriptor) {
+		PIMAGE_THUNK_DATA Names, Slots;
+
+		if (!KxNfxEqualIA((LPCSTR) (Base + Descriptor->Name), DllName) || !Descriptor->OriginalFirstThunk) {
+			continue;
+		}
+
+		Names = (PIMAGE_THUNK_DATA) (Base + Descriptor->OriginalFirstThunk);
+		Slots = (PIMAGE_THUNK_DATA) (Base + Descriptor->FirstThunk);
+
+		for (; Names->u1.AddressOfData; ++Names, ++Slots) {
+			if (IMAGE_SNAP_BY_ORDINAL(Names->u1.Ordinal)) continue;
+			if (KxNfxEqualIA((LPCSTR) ((PIMAGE_IMPORT_BY_NAME) (Base + Names->u1.AddressOfData))->Name, ProcName)) {
+				return (PVOID *) &Slots->u1.Function;
+			}
+		}
+	}
+
+	return NULL;
+}
+
+static HMODULE KxNfxLoadSspiWithoutKex(PFN_LOAD_LIBRARY_EX_W RealLoad)
+{
+	static LONG volatile Patched;
+	HMODULE Secur32 = RealLoad(L"secur32.dll", NULL, 0);
+
+	if (!Secur32) return NULL;
+
+	if (_InterlockedCompareExchange(&Patched, 1, 0) == 0) {
+		PVOID *Slot = KxNfxFindImportSlot(Secur32, "advapi32.dll", "RegQueryValueExW");
+
+		if (Slot) {
+			PVOID Page = Slot;
+			SIZE_T Bytes = sizeof(PVOID);
+			ULONG OldProtect;
+
+			if (NT_SUCCESS(NtProtectVirtualMemory(NtCurrentProcess(), &Page, &Bytes, PAGE_READWRITE, &OldProtect))) {
+				KxNfxRealRegQueryValueExW = (PFN_REG_QUERY_VALUE_EX_W) *Slot;
+				*(PVOID volatile *) Slot = (PVOID) KxNfxRegQueryValueExW;
+				NtProtectVirtualMemory(NtCurrentProcess(), &Page, &Bytes, OldProtect, &OldProtect);
+				KxNfxTrace("LoadLibraryExW", "secur32 SecurityProviders hook");
+			}
+		}
+	}
+
+	if (!KxNfxRealRegQueryValueExW) {
+		// No hook, so KxSChanl would never be reachable; keep plain secur32.
+		return Secur32;
+	}
+
+	return RealLoad(L"kxcryp.dll", NULL, 0);
+}
+
+
 HMODULE WINAPI KxNfxLoadLibraryExW(
 	LPCWSTR	FileName,
 	HANDLE	File,
@@ -683,7 +850,8 @@ HMODULE WINAPI KxNfxLoadLibraryExW(
 	KexRewriteDllPath = KexDll ? (PFN_KEX_REWRITE_DLL_PATH) KxNfxGetProc(KexDll, RewriteName, sizeof(RewriteName) - 1) : NULL;
 	if (!KexRewriteDllPath || Length == 0) {
 		if (Forced) {
-			return RealLoad(FileName, File, Flags);
+			Module = KexDll ? NULL : KxNfxLoadSspiWithoutKex(RealLoad);
+			return Module ? Module : RealLoad(FileName, File, Flags);
 		}
 
 		RtlSetLastWin32Error(ERROR_MOD_NOT_FOUND);

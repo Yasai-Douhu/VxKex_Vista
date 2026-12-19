@@ -8,6 +8,12 @@ EXPORTS
 	;; Forwarders to KxBase
 	CreateWellKnownSid			= KxBase.CreateWellKnownSid
 
+	;; lsalocal.c
+	LookupAccountNameLocalA		= Ext_LookupAccountNameLocalA
+	LookupAccountNameLocalW		= Ext_LookupAccountNameLocalW
+	LookupAccountSidLocalA		= Ext_LookupAccountSidLocalA
+	LookupAccountSidLocalW		= Ext_LookupAccountSidLocalW
+
 	;; procuser.c
 	CreateProcessAsUserA		= Ext_CreateProcessAsUserA
 	CreateProcessAsUserW		= Ext_CreateProcessAsUserW
