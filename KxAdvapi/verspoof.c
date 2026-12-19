@@ -68,6 +68,34 @@ STATIC LSTATUS KxCopyVersionValue(ULONG Type, ULONG Number, PCWSTR Text,
 	return ERROR_SUCCESS;
 }
 
+// SecurityProviders lives under SYSTEM\<ControlSet>\Control. The caller
+// check below cannot see secur32/sspicli when an application has inline-
+// detoured RegQueryValueExW (Visual Studio's private registry does this), so
+// recognise the key itself as well.
+STATIC BOOLEAN KxIsSecurityProvidersKey(HKEY Key)
+{
+	BYTE Buffer[512];
+	PKEY_NAME_INFORMATION Info = (PKEY_NAME_INFORMATION) Buffer;
+	ULONG Length;
+	UNICODE_STRING KeyName, Prefix, Suffix, Tail;
+
+	if (!NT_SUCCESS(NtQueryKey(Key, KeyNameInformation, Buffer, sizeof(Buffer) - sizeof(WCHAR), &Length))) {
+		return FALSE;
+	}
+	KeyName.Buffer = Info->Name;
+	KeyName.Length = (USHORT) Info->NameLength;
+	KeyName.MaximumLength = KeyName.Length;
+	RtlInitUnicodeString(&Prefix, L"\\REGISTRY\\MACHINE\\SYSTEM\\");
+	RtlInitUnicodeString(&Suffix, L"\\Control\\SecurityProviders");
+	if (KeyName.Length < Prefix.Length + Suffix.Length || !RtlPrefixUnicodeString(&Prefix, &KeyName, TRUE)) {
+		return FALSE;
+	}
+	Tail.Buffer = KeyName.Buffer + (KeyName.Length - Suffix.Length) / sizeof(WCHAR);
+	Tail.Length = Suffix.Length;
+	Tail.MaximumLength = Suffix.Length;
+	return RtlEqualUnicodeString(&Tail, &Suffix, TRUE);
+}
+
 LSTATUS WINAPI Ext_RegQueryValueExW(HKEY Key, LPCWSTR Name, LPDWORD Reserved,
 	LPDWORD Type, LPBYTE Value, LPDWORD Size)
 {
@@ -86,7 +114,8 @@ LSTATUS WINAPI Ext_RegQueryValueExW(HKEY Key, LPCWSTR Name, LPDWORD Reserved,
 	if (Name && Size && !Reserved &&
 		StringEqualIW(Name, L"SecurityProviders") &&
 		(AshModuleBaseNameIs(ReturnAddress(), L"sspicli.dll") ||
-		 AshModuleBaseNameIs(ReturnAddress(), L"secur32.dll"))) {
+		 AshModuleBaseNameIs(ReturnAddress(), L"secur32.dll") ||
+		 KxIsSecurityProvidersKey(Key))) {
 		Status = RegQueryValueExW(Key, Name, Reserved, &NativeType, Value, Size);
 		if (Type) *Type = NativeType;
 		if ((Status == ERROR_SUCCESS || Status == ERROR_MORE_DATA) &&

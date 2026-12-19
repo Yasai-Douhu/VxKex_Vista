@@ -50,6 +50,11 @@ VM results only — not yet validated on real hardware.
     - The bad return value led to `free()` of a code address → heap corruption 0xC0000374 after the first-run screen.
   - Any Kx DLL that replaces a DLL imported by ordinal must keep that DLL's ordinals. KxNet (ws2_32) and KxDx (d2d1 #1) already do this.
 - **KxCom**: `CoGetApartmentType` (x86 and x64 built).
+- **KxAdvapi**: KxSChanl is enabled per process by appending `kxschanl.dll` to the `SecurityProviders` value that secur32/sspicli read.
+  - Before: this only happened when the return address was in secur32/sspicli.
+  - devenv inline-detours `RegQueryValueExW` (`jmp devenv!…`) for its private registry. secur32 was then invisible as the caller, so KxSChanl was never loaded.
+  - Result: NuGet fell back to Vista Schannel and failed against api.nuget.org ("SSL/TLS のセキュリティで保護されているチャネルを作成できませんでした").
+  - Now the key path itself (`\REGISTRY\MACHINE\SYSTEM\*\Control\SecurityProviders`) is also recognised.
 - **kxnfx**
   - `GetProcAddress` fallback through `KexRewriteDllPath`, for CLR P/Invokes, which bypass the import rewrite.
   - `VerifyVersionInfoW` answers clr with the real version, so the CLR keeps its Vista NLS path (avoids CultureInfo("en") failing).
