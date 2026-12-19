@@ -1,9 +1,10 @@
 LIBRARY KxUser
 EXPORTS
 	ChangeWindowMessageFilterEx = Ext_ChangeWindowMessageFilterEx
-	SHGetKnownFolderPath = Ext_SHGetKnownFolderPath
+	SHGetKnownFolderPath = Ext_SHGetKnownFolderPath @375
 	SetCurrentProcessExplicitAppUserModelID = Ext_SetCurrentProcessExplicitAppUserModelID
 	GetCurrentProcessExplicitAppUserModelID = Ext_GetCurrentProcessExplicitAppUserModelID
+	SHAssocEnumHandlersForProtocolByApplication = Ext_SHAssocEnumHandlersForProtocolByApplication
 	GetDisplayConfigBufferSizes = Ext_GetDisplayConfigBufferSizes
 	QueryDisplayConfig = Ext_QueryDisplayConfig
 	DisplayConfigGetDeviceInfo = Ext_DisplayConfigGetDeviceInfo

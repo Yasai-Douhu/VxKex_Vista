@@ -47,6 +47,11 @@ EXPORTS
 
 	;; misc.c
 	GetThreadGroupAffinity = Ext_GetThreadGroupAffinity
+	SetThreadGroupAffinity = Ext_SetThreadGroupAffinity
+	SetThreadErrorMode = Ext_SetThreadErrorMode
+	GetThreadErrorMode = Ext_GetThreadErrorMode
+	WerRegisterRuntimeExceptionModule = Ext_WerRegisterRuntimeExceptionModule
+	WerUnregisterRuntimeExceptionModule = Ext_WerUnregisterRuntimeExceptionModule
 	PowerCreateRequest = Ext_PowerCreateRequest
 	PowerSetRequest = Ext_PowerSetRequest
 	PowerClearRequest = Ext_PowerClearRequest

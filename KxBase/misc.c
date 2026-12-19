@@ -20,6 +20,46 @@ KXBASEAPI BOOL WINAPI Ext_GetThreadGroupAffinity(HANDLE Thread, PGROUP_AFFINITY 
 	return TRUE;
 }
 
+// NT 6.0 has a single processor group, so a group affinity is the thread
+// affinity mask on group 0.
+KXBASEAPI BOOL WINAPI Ext_SetThreadGroupAffinity(
+	HANDLE					Thread,
+	CONST GROUP_AFFINITY	*GroupAffinity,
+	PGROUP_AFFINITY			PreviousGroupAffinity)
+{
+	THREAD_BASIC_INFORMATION Information;
+	KAFFINITY Mask;
+	NTSTATUS Status;
+
+	if (!GroupAffinity || GroupAffinity->Group != 0 || GroupAffinity->Mask == 0 ||
+		GroupAffinity->Reserved[0] || GroupAffinity->Reserved[1] || GroupAffinity->Reserved[2]) {
+
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+
+	Status = NtQueryInformationThread(Thread, ThreadBasicInformation,
+		&Information, sizeof(Information), NULL);
+	if (!NT_SUCCESS(Status)) {
+		SetLastError(RtlNtStatusToDosError(Status));
+		return FALSE;
+	}
+
+	Mask = GroupAffinity->Mask;
+	Status = NtSetInformationThread(Thread, ThreadAffinityMask, &Mask, sizeof(Mask));
+	if (!NT_SUCCESS(Status)) {
+		SetLastError(RtlNtStatusToDosError(Status));
+		return FALSE;
+	}
+
+	if (PreviousGroupAffinity) {
+		RtlZeroMemory(PreviousGroupAffinity, sizeof(*PreviousGroupAffinity));
+		PreviousGroupAffinity->Mask = Information.AffinityMask;
+	}
+
+	return TRUE;
+}
+
 // Vista has no kernel power-request objects. Report lack of support instead
 // of returning a fake handle or claiming that sleep prevention succeeded.
 KXBASEAPI HANDLE WINAPI Ext_PowerCreateRequest(PVOID Reason)
@@ -122,4 +162,99 @@ KXBASEAPI HANDLE WINAPI Ext_FindFirstFileExA(
         Flags &= ~FIND_FIRST_EX_LARGE_FETCH;
     }
     return FindFirstFileExA(Path, Level, Data, Search, Filter, Flags);
+}
+
+//
+// Windows 7 per-thread error mode. Vista NTDLL already keeps the per-thread
+// hard error mode in the TEB (RtlSetThreadErrorMode / RtlGetThreadErrorMode);
+// only the KERNEL32 wrappers are missing. .NET Framework 4.8 calls
+// SetThreadErrorMode via P/Invoke whenever it believes it runs on NT 6.1+.
+//
+
+#define KXEM_RTL_FAILCRITICALERRORS		0x10
+#define KXEM_RTL_NOGPFAULTERRORBOX		0x20
+#define KXEM_RTL_NOOPENFILEERRORBOX		0x40
+
+NTSYSAPI NTSTATUS NTAPI RtlSetThreadErrorMode(ULONG NewMode, PULONG OldMode);
+NTSYSAPI ULONG NTAPI RtlGetThreadErrorMode(VOID);
+
+static ULONG KxemSemToRtl(ULONG Mode)
+{
+	ULONG RtlMode = 0;
+
+	if (Mode & SEM_FAILCRITICALERRORS)		RtlMode |= KXEM_RTL_FAILCRITICALERRORS;
+	if (Mode & SEM_NOGPFAULTERRORBOX)		RtlMode |= KXEM_RTL_NOGPFAULTERRORBOX;
+	if (Mode & SEM_NOOPENFILEERRORBOX)		RtlMode |= KXEM_RTL_NOOPENFILEERRORBOX;
+
+	return RtlMode;
+}
+
+static ULONG KxemRtlToSem(ULONG RtlMode)
+{
+	ULONG Mode = 0;
+
+	if (RtlMode & KXEM_RTL_FAILCRITICALERRORS)	Mode |= SEM_FAILCRITICALERRORS;
+	if (RtlMode & KXEM_RTL_NOGPFAULTERRORBOX)	Mode |= SEM_NOGPFAULTERRORBOX;
+	if (RtlMode & KXEM_RTL_NOOPENFILEERRORBOX)	Mode |= SEM_NOOPENFILEERRORBOX;
+
+	return Mode;
+}
+
+KXBASEAPI BOOL WINAPI Ext_SetThreadErrorMode(
+	DWORD	NewMode,
+	LPDWORD	OldMode)
+{
+	NTSTATUS Status;
+	ULONG OldRtlMode;
+
+	if (NewMode & ~(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX)) {
+		RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+
+	Status = RtlSetThreadErrorMode(KxemSemToRtl(NewMode), &OldRtlMode);
+
+	if (!NT_SUCCESS(Status)) {
+		RtlSetLastWin32Error(RtlNtStatusToDosError(Status));
+		return FALSE;
+	}
+
+	if (OldMode) {
+		*OldMode = KxemRtlToSem(OldRtlMode);
+	}
+
+	return TRUE;
+}
+
+KXBASEAPI DWORD WINAPI Ext_GetThreadErrorMode(
+	VOID)
+{
+	return KxemRtlToSem(RtlGetThreadErrorMode());
+}
+
+//
+// Windows 7 WER runtime exception module registration. Vista's WER has no
+// out-of-process exception module support, so accept and ignore the request.
+// (Used by devenv.exe and clr.dll.)
+//
+KXBASEAPI HRESULT WINAPI Ext_WerRegisterRuntimeExceptionModule(
+	IN	PCWSTR	OutOfProcessCallbackDll,
+	IN	PVOID	Context)
+{
+	if (!OutOfProcessCallbackDll) {
+		return E_INVALIDARG;
+	}
+
+	return S_OK;
+}
+
+KXBASEAPI HRESULT WINAPI Ext_WerUnregisterRuntimeExceptionModule(
+	IN	PCWSTR	OutOfProcessCallbackDll,
+	IN	PVOID	Context)
+{
+	if (!OutOfProcessCallbackDll) {
+		return E_INVALIDARG;
+	}
+
+	return S_OK;
 }

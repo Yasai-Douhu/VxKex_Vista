@@ -6,10 +6,8 @@ EXTERN PKEX_PROCESS_DATA KexData;
 #if defined(KEX_TARGET_TYPE_EXE) || defined(KEX_TARGET_TYPE_DLL)
 #  if defined(KEX_ARCH_X64)
 #    pragma comment(lib, "dwrite_x64.lib")
-#    pragma comment(lib, "dwrw10_x64.lib")
 #  elif defined(KEX_ARCH_X86)
 #    pragma comment(lib, "dwrite_x86.lib")
-#    pragma comment(lib, "dwrw10_x86.lib")
 #  endif
 #endif
 
@@ -25,7 +23,10 @@ DECLSPEC_IMPORT HRESULT WINAPI DWriteCreateFactory(
 	IN	REFIID              iid,
 	OUT	IUnknown            **factory);
 
-DECLSPEC_IMPORT HRESULT WINAPI DWriteCoreCreateFactory(
+// dwrw10.dll (DWriteCore) is an optional third-party component that is only
+// shipped for x64. It is resolved at run time so that KxDw still loads (and
+// falls back to the system DirectWrite) when it is absent, e.g. in WOW64.
+HRESULT WINAPI DWriteCoreCreateFactory(
 	IN	DWRITE_FACTORY_TYPE	factoryType,
 	IN	REFIID              iid,
 	OUT	IUnknown            **factory);

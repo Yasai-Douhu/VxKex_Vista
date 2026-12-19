@@ -140,3 +140,16 @@ KXUSERAPI BOOL WINAPI IsImmersiveProcess(
 	SetLastError(ERROR_SUCCESS);
 	return FALSE;
 }
+
+// Windows 8 shell API (imported by Visual Studio's msenv.dll). Vista has no
+// per-protocol handler enumeration; report that nothing is available.
+KXUSERAPI HRESULT WINAPI Ext_SHAssocEnumHandlersForProtocolByApplication(
+	IN	PCWSTR	Protocol,
+	IN	REFIID	riid,
+	OUT	PPVOID	EnumHandlers)
+{
+	if (!EnumHandlers) return E_POINTER;
+	*EnumHandlers = NULL;
+	if (!Protocol) return E_INVALIDARG;
+	return E_NOTIMPL;
+}

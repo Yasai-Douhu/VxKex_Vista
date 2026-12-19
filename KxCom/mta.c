@@ -55,3 +55,35 @@ KXCOMAPI HRESULT WINAPI CoDecrementMTAUsage(
 		return HRESULT_FROM_WIN32(RtlNtStatusToDosError(Status));
 	}
 }
+//
+// CoGetApartmentType (Windows 7) on top of IComThreadingInfo, which NT 6.0
+// provides. The qualifier is always APTTYPEQUALIFIER_NONE (0).
+//
+KXCOMAPI HRESULT WINAPI Ext_CoGetApartmentType(
+	OUT	APTTYPE	*AptType,
+	OUT	PINT	AptQualifier)
+{
+	IComThreadingInfo *ThreadingInfo;
+	HRESULT Result;
+
+	if (!AptType || !AptQualifier) {
+		return E_INVALIDARG;
+	}
+
+	*AptType = (APTTYPE) -1;
+	*AptQualifier = 0;
+
+	Result = CoGetObjectContext(&IID_IComThreadingInfo, (PVOID *) &ThreadingInfo);
+	if (FAILED(Result)) {
+		return Result;
+	}
+
+	Result = ThreadingInfo->lpVtbl->GetCurrentApartmentType(ThreadingInfo, AptType);
+	ThreadingInfo->lpVtbl->Release(ThreadingInfo);
+
+	if (FAILED(Result)) {
+		*AptType = (APTTYPE) -1;
+	}
+
+	return Result;
+}

@@ -36,7 +36,7 @@
 #pragma comment(linker, "/EXPORT:CoFreeUnusedLibrariesEx=ole32.CoFreeUnusedLibrariesEx")
 #pragma comment(linker, "/EXPORT:CoGetActivationState=ole32.CoGetActivationState")
 #pragma comment(linker, "/EXPORT:CoGetApartmentID=ole32.CoGetApartmentID")
-#pragma comment(linker, "/EXPORT:CoGetApartmentType=ole32.CoGetApartmentType")
+// CoGetApartmentType is implemented for Vista in mta.c.
 #pragma comment(linker, "/EXPORT:CoGetCallContext=ole32.CoGetCallContext")
 #pragma comment(linker, "/EXPORT:CoGetCallState=ole32.CoGetCallState")
 #pragma comment(linker, "/EXPORT:CoGetCallerTID=ole32.CoGetCallerTID")

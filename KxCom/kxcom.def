@@ -56,4 +56,5 @@ EXPORTS
 	CoCreateInstanceEx							= Ext_CoCreateInstanceEx
 	CoCreateInstanceFromApp						= Ext_CoCreateInstanceEx
 	CoGetClassObject							= Ext_CoGetClassObject
+	CoGetApartmentType							= Ext_CoGetApartmentType
 	RaiseFailFastException = Ext_RaiseFailFastException
